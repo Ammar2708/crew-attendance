@@ -213,8 +213,11 @@ begin
   if exists (
     select 1 from pg_catalog.pg_proc
     where oid = to_regprocedure('public.get_salary_summary(date,date)')
-      and position('public.get_paid_non_working_days(' in prosrc) > 0
-      and position('public.get_attendance_work_hours(' in prosrc) > 0
+      and (
+        (position('public.get_paid_non_working_days(' in prosrc) > 0
+          and position('public.get_attendance_work_hours(' in prosrc) > 0)
+        or position('public.calculate_salary_breakdowns(' in prosrc) > 0
+      )
   ) then
     return;
   end if;

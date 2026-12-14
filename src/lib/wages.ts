@@ -82,3 +82,15 @@ export async function getSalarySummary(startDate: string, endDate: string): Prom
   if (error || !data) throw new Error('Unable to load the salary summary. Please try again.');
   return data as SalarySummary;
 }
+
+export async function getEmployeeSalarySummary(
+  employeeId: string, startDate: string, endDate: string,
+): Promise<EmployeeSalary | null> {
+  const { data, error } = await supabase.rpc('get_employee_salary_summary', {
+    p_employee_id: employeeId,
+    p_start_date: startDate,
+    p_end_date: endDate,
+  });
+  if (error) throw new Error('Unable to load the employee’s wages. Please try again.');
+  return data as EmployeeSalary | null;
+}

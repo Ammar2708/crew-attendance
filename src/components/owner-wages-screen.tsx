@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DateField } from '@/components/date-field';
@@ -208,6 +208,7 @@ function EmployeeBreakdown({ employee }: { employee: EmployeeSalary }) {
 function SalaryResults({ start, end }: { start: string; end: string }) {
   const [summary, setSummary] = useState<SalarySummary>();
   const [failed, setFailed] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const reload = useCallback(async () => {
     setFailed(false);
     try {
@@ -218,6 +219,20 @@ function SalaryResults({ start, end }: { start: string; end: string }) {
   }, [start, end]);
 
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
+
+  async function exportSummary() {
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const { downloadPayrollSummary } = await import('@/lib/report-export');
+      const latestSummary = await getSalarySummary(start, end);
+      await downloadPayrollSummary(latestSummary, start, end);
+    } catch (error) {
+      Alert.alert('Download failed', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setIsExporting(false);
+    }
+  }
 
   if (failed) return (
     <View style={styles.card}>
@@ -232,6 +247,8 @@ function SalaryResults({ start, end }: { start: string; end: string }) {
         <Text style={styles.heading}>Grand total</Text>
         <Text style={styles.heading}>{formatMoney(summary.grand_total)}</Text>
       </View>
+      <Action label={isExporting ? 'Preparing PDF…' : 'Download all-employee PDF'}
+        onPress={() => void exportSummary()} disabled={isExporting} />
       {summary.employees.length === 0 ? <Text style={styles.copy}>No active employees.</Text> : null}
       {summary.employees.map((employee) => <EmployeeBreakdown key={employee.employee_id} employee={employee} />)}
     </>

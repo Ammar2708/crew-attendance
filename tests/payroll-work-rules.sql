@@ -56,6 +56,7 @@ declare
   monthly jsonb;
   hourly jsonb;
   daily jsonb;
+  individual jsonb;
 begin
   select * into strict hours from public.get_attendance_work_hours(
     '2026-12-20', '2026-12-20', '55241000-0000-4000-8000-000000000003'
@@ -100,6 +101,21 @@ begin
   assert jsonb_path_query_first(summary, '$.employees[*] ? (@.full_name == "Fixture Owner")') is null,
     'The owner is excluded even with a wage and attendance';
   assert (summary->>'grand_total')::numeric = 510, 'The grand total includes only active employees';
+  individual := public.get_employee_salary_summary(
+    '55241000-0000-4000-8000-000000000003', '2026-12-24', '2026-12-28'
+  );
+  assert individual = hourly, 'The individual report returns only the selected employee breakdown';
+  assert not (individual ?| array['employees', 'grand_total']),
+    'The individual report response has no roster or grand total';
+  assert public.get_employee_salary_summary(
+    '55241000-0000-4000-8000-000000000001', '2026-12-24', '2026-12-28'
+  ) is null, 'The individual report excludes an owner’s wages';
+  begin
+    perform public.get_employee_salary_summary(null, '2026-12-24', '2026-12-28');
+    raise exception 'The individual wages RPC accepted a missing employee ID';
+  exception when invalid_parameter_value then
+    null;
+  end;
 
   assert exists (select 1 from public.get_paid_non_working_days('2027-01-04', '2027-01-04')),
     'The effective regional setting includes Scotland’s substitute bank holiday';
@@ -118,6 +134,9 @@ begin
     where id = '55241000-0000-4000-8000-000000000002'), 'Archiving records the last eligible calendar day';
   assert jsonb_path_query_first(summary, '$.employees[*] ? (@.full_name == "Fixture Monthly")') is null,
     'An inactive employee is excluded even for a historical period';
+  assert public.get_employee_salary_summary(
+    '55241000-0000-4000-8000-000000000002', '2026-12-24', '2026-12-28'
+  ) is null, 'The individual report excludes an inactive employee’s wages';
   assert (summary->>'grand_total')::numeric = 210, 'The grand total excludes inactive employees';
   assert exists (select 1 from public.employee_wages where employee_id = '55241000-0000-4000-8000-000000000002'),
     'Archiving retains wage rates';
@@ -156,6 +175,18 @@ begin
   begin
     perform public.get_salary_summary('2026-12-01', '2026-12-31');
     raise exception 'An employee was allowed to read payroll';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform public.get_employee_salary_summary('55241000-0000-4000-8000-000000000003', '2026-12-01', '2026-12-31');
+    raise exception 'An employee was allowed to read their own payroll';
+  exception when insufficient_privilege then
+    null;
+  end;
+  begin
+    perform public.calculate_salary_breakdowns('2026-12-01', '2026-12-31', null);
+    raise exception 'An employee was allowed to call the internal calculation';
   exception when insufficient_privilege then
     null;
   end;

@@ -26,7 +26,7 @@ import {
 } from '@/components/site-ledger-ui';
 import { Fonts, Layout, Palette, Radius } from '@/constants/theme';
 import { useAttendanceReport } from '@/hooks/use-attendance-report';
-import { getSalarySummary } from '@/lib/wages';
+import { getEmployeeSalarySummary } from '@/lib/wages';
 import {
   BUSINESS_TIMEZONE,
   formatBusinessDateKey,
@@ -415,7 +415,9 @@ export function AttendanceReportScreen({ employeeId, isOwner }: { employeeId: st
     setIsExporting(true);
     try {
       const { downloadAttendanceReport } = await import('@/lib/report-export');
-      const wages = isOwner ? await getSalarySummary(report.startDate, report.endDate) : undefined;
+      const wages = isOwner
+        ? await getEmployeeSalarySummary(report.employee.id, report.startDate, report.endDate)
+        : undefined;
       await downloadAttendanceReport(report, wages);
     } catch (error) {
       Alert.alert('Download failed', error instanceof Error ? error.message : 'Please try again.');
