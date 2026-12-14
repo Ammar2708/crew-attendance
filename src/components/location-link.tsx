@@ -5,9 +5,10 @@ import { Fonts, Palette } from '@/constants/theme';
 type LocationLinkProps = {
   latitude: number | null | undefined;
   longitude: number | null | undefined;
+  label?: string;
 };
 
-export function LocationLink({ latitude, longitude }: LocationLinkProps) {
+export function LocationLink({ latitude, longitude, label = 'View location' }: LocationLinkProps) {
   if (latitude == null || longitude == null) return null;
 
   const mapsUrl = `https://www.google.com/maps?q=${latitude},${longitude}`;
@@ -21,7 +22,7 @@ export function LocationLink({ latitude, longitude }: LocationLinkProps) {
         void Linking.openURL(mapsUrl);
       }}
       style={({ pressed }) => pressed && styles.pressed}>
-      <Text style={styles.link}>View location</Text>
+      <Text style={styles.link}>{label}</Text>
     </Pressable>
   );
 }

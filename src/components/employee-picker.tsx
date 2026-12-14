@@ -9,6 +9,7 @@ type EmployeePickerProps = {
   value: string[];
   onChange: (employeeIds: string[]) => void;
   distancesByEmployeeId?: ReadonlyMap<string, number>;
+  singleSelect?: boolean;
 };
 
 function formatDistance(distanceKm: number) {
@@ -21,6 +22,7 @@ export function EmployeePicker({
   value,
   onChange,
   distancesByEmployeeId,
+  singleSelect = false,
 }: EmployeePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const selectedEmployees = useMemo(
@@ -29,7 +31,7 @@ export function EmployeePicker({
   );
   const allEmployeesSelected = employees.length > 0 && selectedEmployees.length === employees.length;
   const selectionLabel = selectedEmployees.length === 0
-    ? 'Select employees'
+    ? (singleSelect ? 'Select employee' : 'Select employees')
     : selectedEmployees.length === 1
       ? `${selectedEmployees[0].full_name}${distancesByEmployeeId?.has(selectedEmployees[0].id)
         ? ` — ${formatDistance(distancesByEmployeeId.get(selectedEmployees[0].id)!)}`
@@ -53,13 +55,13 @@ export function EmployeePicker({
       {isOpen ? (
         <View style={styles.employeePanel}>
           <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Select employees</Text>
+            <Text style={styles.modalTitle}>{singleSelect ? 'Select employee' : 'Select employees'}</Text>
             <View style={styles.modalActions}>
-              <Pressable
+              {singleSelect ? null : <Pressable
                 accessibilityRole="button"
                 onPress={() => onChange(allEmployeesSelected ? [] : employees.map((employee) => employee.id))}>
                 <Text style={styles.selectAll}>{allEmployeesSelected ? 'Clear all' : 'Select all'}</Text>
-              </Pressable>
+              </Pressable>}
               <Pressable accessibilityRole="button" onPress={() => setIsOpen(false)}>
                 <Text style={styles.done}>Done</Text>
               </Pressable>
@@ -71,9 +73,14 @@ export function EmployeePicker({
               return (
                 <Pressable
                   key={employee.id}
-                  accessibilityRole="checkbox"
+                  accessibilityRole={singleSelect ? 'radio' : 'checkbox'}
                   accessibilityState={{ checked: isSelected }}
                   onPress={() => {
+                    if (singleSelect) {
+                      onChange([employee.id]);
+                      setIsOpen(false);
+                      return;
+                    }
                     onChange(
                       isSelected
                         ? value.filter((employeeId) => employeeId !== employee.id)

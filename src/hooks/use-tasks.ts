@@ -54,16 +54,15 @@ export function useEmployeeTasks(userId: string) {
   return { tasks, isLoading, errorMessage, reload };
 }
 
-function fetchTask(taskId: string, userId: string) {
-  return supabase
+function fetchTask(taskId: string, userId: string, isOwner: boolean) {
+  const query = supabase
     .from('tasks')
     .select(TASK_FIELDS)
-    .eq('id', taskId)
-    .eq('assigned_to', userId)
-    .maybeSingle<Task>();
+    .eq('id', taskId);
+  return (isOwner ? query : query.eq('assigned_to', userId)).maybeSingle<Task>();
 }
 
-export function useTask(taskId: string, userId: string) {
+export function useTask(taskId: string, userId: string, isOwner: boolean) {
   const [task, setTask] = useState<Task | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -71,7 +70,7 @@ export function useTask(taskId: string, userId: string) {
   useEffect(() => {
     let isCancelled = false;
 
-    void fetchTask(taskId, userId).then(({ data, error }) => {
+    void fetchTask(taskId, userId, isOwner).then(({ data, error }) => {
       if (isCancelled) return;
       setTask(data);
       setErrorMessage(error?.message ?? (data ? null : 'Task not found.'));
@@ -81,7 +80,7 @@ export function useTask(taskId: string, userId: string) {
     return () => {
       isCancelled = true;
     };
-  }, [taskId, userId]);
+  }, [isOwner, taskId, userId]);
 
   const markCompleted = useCallback(() => {
     setTask((current) => (current ? { ...current, status: 'completed' } : current));

@@ -36,7 +36,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Prime Build Work Limited to use location services for clock-in, clock-out, and task address lookup."
+          "locationWhenInUsePermission": "Allow Prime Build Work Limited to use location for attendance, task site lookup, and task completion photos."
         }
       ],
       [

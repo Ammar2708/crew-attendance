@@ -13,11 +13,12 @@ function AuthorizedReport({ employeeId, userId }: { employeeId: string; userId: 
   const { profile, isLoading } = useEmployeeProfile(userId);
 
   if (isLoading) return <ScreenLoading />;
-  if (!profile || (profile.role !== 'owner' && employeeId !== userId)) {
+  if (!profile?.is_active || (profile.role !== 'owner' && employeeId !== userId)) {
     return <Redirect href={HOME_ROUTE} />;
   }
 
-  return <AttendanceReportScreen employeeId={employeeId} />;
+  return <AttendanceReportScreen key={`${userId}:${employeeId}:${profile.role}`}
+    employeeId={employeeId} isOwner={profile.role === 'owner'} />;
 }
 
 export default function ReportRoute() {
@@ -28,5 +29,5 @@ export default function ReportRoute() {
   if (!session) return <Redirect href={HOME_ROUTE} />;
   if (!id || !UUID_PATTERN.test(id)) return <Redirect href={HOME_ROUTE} />;
 
-  return <AuthorizedReport employeeId={id} userId={session.user.id} />;
+  return <AuthorizedReport key={session.user.id} employeeId={id} userId={session.user.id} />;
 }

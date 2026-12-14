@@ -162,13 +162,19 @@ export function OwnerDashboardScreen() {
                     })}
                   </Text>
                 </View>
-                <Pressable
-                  accessibilityHint="Opens the form to create a new employee account"
-                  accessibilityRole="button"
-                  onPress={() => router.push('/add-employee')}
-                  style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-                  <Text style={styles.addButtonText}>Add employee</Text>
-                </Pressable>
+                <View style={styles.dashboardActions}>
+                  <Pressable
+                    accessibilityHint="Opens the form to create a new employee account"
+                    accessibilityRole="button"
+                    onPress={() => router.push('/add-employee')}
+                    style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+                    <Text style={styles.addButtonText}>Add employee</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => router.push('/wages' as Href)}
+                    style={({ pressed }) => [styles.reportButton, pressed && styles.pressed]}>
+                    <Text style={styles.reportButtonText}>Wages</Text>
+                  </Pressable>
+                </View>
               </View>
               <Summary summary={summary} />
               <View style={styles.sectionHeader}>
@@ -226,7 +232,8 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   emptyList: { flexGrow: 1 },
-  titleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
+  dashboardActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   pageTitle: { color: Palette.ink, fontFamily: Fonts.sansBold, fontSize: 29 },
   date: { color: Palette.steel, fontFamily: Fonts.mono, fontSize: 13, marginTop: 5 },
   addButton: { ...ledgerControls.primary, minHeight: 42, paddingHorizontal: 14 },

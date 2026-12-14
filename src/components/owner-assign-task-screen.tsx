@@ -325,7 +325,11 @@ export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
             <Text style={styles.empty}>No tasks have been assigned yet.</Text>
           ) : (
             tasks.map((task) => (
-              <View key={task.id} style={styles.taskCard}>
+              <Pressable
+                accessibilityRole="button"
+                key={task.id}
+                onPress={() => router.push({ pathname: '/tasks/[id]', params: { id: task.id } })}
+                style={styles.taskCard}>
                 <View style={styles.taskCardHeader}>
                   <Text style={styles.taskTitle}>{task.title}</Text>
                   <StatusStamp tone={task.status === 'completed' ? 'positive' : 'warning'}>
@@ -336,7 +340,7 @@ export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
                   {employeeNames.get(task.assigned_to) ?? 'Unknown employee'}
                 </Text>
                 <Text style={styles.taskAddress}>{task.site_address}</Text>
-              </View>
+              </Pressable>
             ))
           )}
         </View>

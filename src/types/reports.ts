@@ -1,5 +1,6 @@
 import type { AttendanceCoordinates } from '@/types/attendance';
 import type { EmployeeProfile } from '@/types/tasks';
+import type { PhotoAudit } from '@/lib/task-photos';
 
 export type ReportView = 'weekly' | 'monthly' | 'yearly';
 
@@ -29,7 +30,6 @@ export type ReportTaskPhoto = {
   task_id: string;
   photo_url: string;
   source: 'camera' | 'gallery';
-  captured_at?: string | null;
   uploaded_at: string;
   task: ReportTask;
 };
@@ -46,7 +46,7 @@ export type ReportCompletedTaskPhoto = {
   id: string;
   url: string | null;
   source: 'camera' | 'gallery';
-  capturedAt: string;
+  audit?: PhotoAudit;
 };
 
 export type ReportDay = {
@@ -58,18 +58,23 @@ export type ReportDay = {
   totalHours: number;
   regularHours: number;
   overtimeHours: number;
+  unpaidLunchHours: number;
   isPresent: boolean;
   isLate: boolean;
   isWeekday: boolean;
+  isNonWorkingDay: boolean;
 };
 
 export type AttendanceReport = {
   employee: EmployeeProfile;
   periodLabel: string;
+  startDate: string;
+  endDate: string;
   daysPresent: number;
   totalHours: number;
   regularHours: number;
   overtimeHours: number;
+  unpaidLunchHours: number;
   lateArrivalCount: number;
   absenceCount: number;
   totalAssigned: number;

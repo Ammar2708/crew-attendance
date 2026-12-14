@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { groupCompletedTasksByDate } from '@/lib/completed-task-dates';
 
 import { LocationLink } from '@/components/location-link';
+import { TaskPhotoAudit } from '@/components/task-photo-audit';
 import {
   FolderToggle,
   LedgerPressable,
@@ -25,6 +26,7 @@ import {
 } from '@/components/site-ledger-ui';
 import { Fonts, Layout, Palette, Radius } from '@/constants/theme';
 import { useAttendanceReport } from '@/hooks/use-attendance-report';
+import { getSalarySummary } from '@/lib/wages';
 import {
   BUSINESS_TIMEZONE,
   formatBusinessDateKey,
@@ -45,15 +47,6 @@ import type { File as ExpoFile } from 'expo-file-system';
 function formatTime(value: string | null) {
   if (!value) return '—';
   return new Date(value).toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-    timeZone: BUSINESS_TIMEZONE,
-  });
-}
-
-function formatPhotoTime(value: string, includeDate: boolean) {
-  return new Date(value).toLocaleString([], {
-    ...(includeDate ? { month: 'short' as const, day: 'numeric' as const } : {}),
     hour: 'numeric',
     minute: '2-digit',
     timeZone: BUSINESS_TIMEZONE,
@@ -100,6 +93,7 @@ function Summary({ report }: { report: AttendanceReport }) {
     { label: 'Total hours', value: report.totalHours.toFixed(1) },
     { label: 'Regular hours', value: report.regularHours.toFixed(1) },
     { label: 'Overtime hours', value: report.overtimeHours.toFixed(1) },
+    ...(report.unpaidLunchHours > 0 ? [{ label: 'Unpaid lunch hours', value: report.unpaidLunchHours.toFixed(2) }] : []),
     { label: 'Late arrivals', value: String(report.lateArrivalCount) },
     { label: 'Absences', value: String(report.absenceCount) },
   ];
@@ -137,11 +131,9 @@ function Summary({ report }: { report: AttendanceReport }) {
 
 function CompletedTasksSection({
   tasks,
-  view,
   onOpenPhoto,
 }: {
   tasks: ReportCompletedTask[];
-  view: ReportView;
   onOpenPhoto: (task: ReportCompletedTask, photo: ReportCompletedTaskPhoto) => void;
 }) {
   return (
@@ -201,9 +193,7 @@ function CompletedTasksSection({
                               <Text style={styles.webDownloadButtonText}>Download</Text>
                             </Pressable>
                           ) : null}
-                          <Text style={styles.photoTimeLabel}>
-                            {formatPhotoTime(photo.capturedAt, view !== 'weekly')}
-                          </Text>
+                          {photo.audit ? <TaskPhotoAudit audit={photo.audit} /> : null}
                           {photo.source === 'gallery' ? (
                             <Text style={styles.photoSourceLabel}>Gallery</Text>
                           ) : null}
@@ -322,9 +312,6 @@ function PhotoLightbox({
                 {isSaving ? <ActivityIndicator color={Palette.ink} /> : null}
                 <Text style={styles.downloadButtonText}>{isSaving ? 'Saving…' : 'Download picture'}</Text>
               </Pressable>
-              <Text style={styles.lightboxPhotoTime}>
-                {formatPhotoTime(activePhoto.photo.capturedAt, true)}
-              </Text>
             </>
           ) : null}
         </SafeAreaView>
@@ -335,6 +322,7 @@ function PhotoLightbox({
 
 function getDayStatus(day: ReportDay) {
   if (day.isPresent) return day.isLate ? 'Late' : 'On time';
+  if (day.isNonWorkingDay) return 'Non-working day';
   return day.isWeekday ? 'Absent' : 'Weekend';
 }
 
@@ -396,17 +384,23 @@ function DayRow({ day }: { day: ReportDay }) {
           <Text style={styles.detailLabel}>Overtime hours</Text>
           <Text style={styles.detailValue}>{day.overtimeHours.toFixed(1)}</Text>
         </View>
+        {day.unpaidLunchHours > 0 ? (
+          <View style={styles.dayDetail}>
+            <Text style={styles.detailLabel}>Unpaid lunch hours</Text>
+            <Text style={styles.detailValue}>{day.unpaidLunchHours.toFixed(2)}</Text>
+          </View>
+        ) : null}
       </View>
     </View>
   );
 }
 
-export function AttendanceReportScreen({ employeeId }: { employeeId: string }) {
+export function AttendanceReportScreen({ employeeId, isOwner }: { employeeId: string; isOwner: boolean }) {
   const [view, setView] = useState<ReportView>('weekly');
   const [anchorDate, setAnchorDate] = useState(() => getBusinessDateKey(new Date()));
   const [isExporting, setIsExporting] = useState(false);
   const [activePhoto, setActivePhoto] = useState<ActivePhoto | null>(null);
-  const { report, isLoading, errorMessage, reload } = useAttendanceReport(employeeId, view, anchorDate);
+  const { report, isLoading, errorMessage, reload } = useAttendanceReport(employeeId, view, anchorDate, isOwner);
 
   function movePeriod(direction: number) {
     const [year, month] = anchorDate.split('-').map(Number);
@@ -421,7 +415,8 @@ export function AttendanceReportScreen({ employeeId }: { employeeId: string }) {
     setIsExporting(true);
     try {
       const { downloadAttendanceReport } = await import('@/lib/report-export');
-      await downloadAttendanceReport(report);
+      const wages = isOwner ? await getSalarySummary(report.startDate, report.endDate) : undefined;
+      await downloadAttendanceReport(report, wages);
     } catch (error) {
       Alert.alert('Download failed', error instanceof Error ? error.message : 'Please try again.');
     } finally {
@@ -476,7 +471,6 @@ export function AttendanceReportScreen({ employeeId }: { employeeId: string }) {
               <CompletedTasksSection
                 onOpenPhoto={(task, photo) => setActivePhoto({ taskTitle: task.title, photo })}
                 tasks={report.completedTasks}
-                view={view}
               />
               <Text style={styles.breakdownTitle}>Day-by-day</Text>
             </View>
@@ -551,15 +545,14 @@ const styles = StyleSheet.create({
   },
   taskPhotoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 },
   thumbnailButton: { borderRadius: Radius.control, overflow: 'hidden' },
-  thumbnailColumn: { alignItems: 'center', gap: 5 },
+  thumbnailColumn: { width: 144, gap: 5 },
   webDownloadButton: { alignItems: 'center', backgroundColor: Palette.paper, marginTop: 4, paddingHorizontal: 10, paddingVertical: 6 },
   webDownloadButtonText: { color: Palette.ink, fontFamily: Fonts.sansSemiBold, fontSize: 11 },
-  thumbnail: { width: 84, height: 84, backgroundColor: Palette.line },
-  photoTimeLabel: { color: Palette.ink, fontFamily: Fonts.mono, fontSize: 10 },
+  thumbnail: { width: '100%', height: 96, backgroundColor: Palette.line },
   photoSourceLabel: { color: Palette.steel, fontFamily: Fonts.sansMedium, fontSize: 10 },
   photoUnavailable: {
-    width: 84,
-    height: 84,
+    width: '100%',
+    height: 96,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radius.control,
@@ -623,12 +616,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   downloadButtonText: { color: Palette.ink, fontFamily: Fonts.sansBold, fontSize: 14 },
-  lightboxPhotoTime: {
-    color: Palette.surface,
-    fontFamily: Fonts.mono,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingBottom: 20,
-  },
   pressed: { opacity: 0.65 },
 });

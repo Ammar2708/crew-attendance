@@ -10,16 +10,26 @@ function wait(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+function formatPhotonAddress(properties) {
+  if (!properties) return '';
+  const street = [properties.housenumber, properties.street].filter(Boolean).join(' ');
+  return [...new Set([
+    properties.name, street, properties.district, properties.locality, properties.city,
+    properties.county, properties.state, properties.postcode, properties.country,
+  ].filter(Boolean))].join(', ');
+}
+
 module.exports = async function geocode(request, response) {
-  if (request.method !== 'GET') {
-    response.setHeader('Allow', 'GET');
+  const isReverse = request.method === 'POST';
+  if (request.method !== 'GET' && !isReverse) {
+    response.setHeader('Allow', 'GET, POST');
     return response.status(405).json({ error: 'Method not allowed.' });
   }
 
   const rawQuery = Array.isArray(request.query.q) ? request.query.q[0] : request.query.q;
   const address = typeof rawQuery === 'string' ? rawQuery.trim() : '';
   const wantsSuggestions = request.query.suggest === '1';
-  if (address.length < 3 || address.length > 250) {
+  if (!isReverse && (address.length < 3 || address.length > 250)) {
     return response.status(400).json({ error: 'Enter a valid site address.' });
   }
 
@@ -47,8 +57,37 @@ module.exports = async function geocode(request, response) {
     .select('role, is_active')
     .eq('id', user.id)
     .maybeSingle();
-  if (profileError || profile?.role !== 'owner' || !profile.is_active) {
-    return response.status(403).json({ error: 'Only an active owner can look up task addresses.' });
+  if (profileError || !profile?.is_active || (!isReverse && profile.role !== 'owner')) {
+    return response.status(403).json({
+      error: isReverse
+        ? 'An active account is required to look up a capture address.'
+        : 'Only an active owner can look up task addresses.',
+    });
+  }
+
+  if (isReverse) {
+    response.setHeader('Cache-Control', 'no-store');
+    const { latitude, longitude } = request.body ?? {};
+    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+        !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+      return response.status(400).json({ error: 'Enter valid coordinates.' });
+    }
+    try {
+      const upstreamUrl = new URL('/reverse', 'https://photon.komoot.io');
+      upstreamUrl.search = new URLSearchParams({
+        lat: String(latitude), lon: String(longitude), radius: '1', limit: '1', lang: 'en',
+      });
+      const upstreamResponse = await fetch(upstreamUrl, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (!upstreamResponse.ok) throw new Error('Upstream address lookup failed.');
+      const payload = await upstreamResponse.json();
+      const reverseAddress = formatPhotonAddress(payload.features?.[0]?.properties);
+      return response.status(200).json({ address: reverseAddress || null });
+    } catch {
+      return response.status(502).json({ error: 'Address lookup is temporarily unavailable.' });
+    }
   }
 
   const cacheKey = address.toLocaleLowerCase();
@@ -75,19 +114,7 @@ module.exports = async function geocode(request, response) {
         const latitude = Number(coordinates?.[1]);
         if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
 
-        const streetName = [properties.housenumber, properties.street].filter(Boolean).join(' ');
-        const labelParts = [
-          properties.name,
-          streetName && streetName !== properties.name ? streetName : null,
-          properties.district,
-          properties.locality,
-          properties.city,
-          properties.county,
-          properties.state,
-          properties.postcode,
-          properties.country,
-        ].filter((part, index, parts) => part && parts.indexOf(part) === index);
-        const label = labelParts.join(', ');
+        const label = formatPhotonAddress(properties);
         if (!label || seenLabels.has(label)) return [];
         seenLabels.add(label);
         return [{ label, latitude, longitude }];

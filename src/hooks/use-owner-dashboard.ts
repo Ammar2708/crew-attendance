@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 
+import { attendanceHourTotals, fetchAttendanceWorkHours } from '@/lib/attendance-hours';
 import { supabase } from '@/lib/supabase';
 import { getBusinessDateKey, getBusinessDayRange } from '@/lib/work-hours';
 import type {
@@ -194,6 +195,7 @@ function fetchEmployeeToday(employeeId: string) {
       .eq('user_id', employeeId)
       .order('last_seen_at', { ascending: false })
       .returns<RegisteredDevice[]>(),
+    fetchAttendanceWorkHours(employeeId, date),
   ]);
 }
 
@@ -201,50 +203,46 @@ export function useEmployeeTodayAttendance(employeeId: string) {
   const [employee, setEmployee] = useState<EmployeeProfile | null>(null);
   const [attendance, setAttendance] = useState<DashboardAttendance[]>([]);
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
+  const [todayHours, setTodayHours] = useState(attendanceHourTotals);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    const [employeeResult, attendanceResult, devicesResult] = await fetchEmployeeToday(employeeId);
+  const applyResults = useCallback(([
+    employeeResult, attendanceResult, devicesResult, hoursResult,
+  ]: Awaited<ReturnType<typeof fetchEmployeeToday>>) => {
     setEmployee(employeeResult.data);
     setAttendance(attendanceResult.data ?? []);
     setDevices(devicesResult.data ?? []);
+    setTodayHours(attendanceHourTotals(hoursResult.data[0]));
     setErrorMessage(
       employeeResult.error?.message ??
         attendanceResult.error?.message ??
         devicesResult.error?.message ??
+        (hoursResult.error ? 'Unable to load work hours.' : null) ??
         (employeeResult.data ? null : 'Employee not found.'),
     );
     setIsLoading(false);
-  }, [employeeId]);
+  }, []);
+
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    setErrorMessage(null);
+    applyResults(await fetchEmployeeToday(employeeId));
+  }, [applyResults, employeeId]);
 
   useFocusEffect(
     useCallback(() => {
       let isCancelled = false;
 
-      void fetchEmployeeToday(employeeId).then(
-        ([employeeResult, attendanceResult, devicesResult]) => {
-          if (isCancelled) return;
-          setEmployee(employeeResult.data);
-          setAttendance(attendanceResult.data ?? []);
-          setDevices(devicesResult.data ?? []);
-          setErrorMessage(
-            employeeResult.error?.message ??
-              attendanceResult.error?.message ??
-              devicesResult.error?.message ??
-              (employeeResult.data ? null : 'Employee not found.'),
-          );
-          setIsLoading(false);
-        },
-      );
+      void fetchEmployeeToday(employeeId).then((results) => {
+        if (!isCancelled) applyResults(results);
+      });
 
       return () => {
         isCancelled = true;
       };
-    }, [employeeId]),
+    }, [applyResults, employeeId]),
   );
 
-  return { employee, attendance, devices, isLoading, errorMessage, reload: load };
+  return { employee, attendance, devices, todayHours, isLoading, errorMessage, reload: load };
 }

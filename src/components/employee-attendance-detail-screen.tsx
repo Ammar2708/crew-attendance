@@ -18,7 +18,6 @@ import { useEmployeeTodayAttendance } from '@/hooks/use-owner-dashboard';
 import { supabase } from '@/lib/supabase';
 import {
   BUSINESS_TIMEZONE,
-  calculateWorkHours,
   getBusinessDateKey,
   formatBusinessDateKey,
 } from '@/lib/work-hours';
@@ -87,12 +86,11 @@ function AttendanceSession({ record, index }: { record: DashboardAttendance; ind
 }
 
 export function EmployeeAttendanceDetailScreen({ employeeId }: { employeeId: string }) {
-  const { employee, attendance, devices, isLoading, errorMessage, reload } =
+  const { employee, attendance, devices, todayHours, isLoading, errorMessage, reload } =
     useEmployeeTodayAttendance(employeeId);
   const [isConfirmingRemoval, setIsConfirmingRemoval] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
-  const todayHours = calculateWorkHours(attendance);
 
   async function removeEmployee() {
     if (!employee || !employee.is_active || isRemoving) return;
@@ -191,6 +189,12 @@ export function EmployeeAttendanceDetailScreen({ employeeId }: { employeeId: str
                   <Text style={styles.hoursValue}>{todayHours.overtimeHours.toFixed(1)}</Text>
                   <Text style={styles.hoursLabel}>Today&apos;s overtime hours</Text>
                 </View>
+                {todayHours.unpaidLunchHours > 0 ? (
+                  <View style={styles.hoursCard}>
+                    <Text style={styles.hoursValue}>{todayHours.unpaidLunchHours.toFixed(2)}</Text>
+                    <Text style={styles.hoursLabel}>Unpaid lunch hours</Text>
+                  </View>
+                ) : null}
               </View>
 
               <View style={styles.devicesSection}>
