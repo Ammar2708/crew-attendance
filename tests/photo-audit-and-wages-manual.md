@@ -1,6 +1,6 @@
 # Photo audit and wages checks
 
-Apply the [photo audit and wages migration](../supabase/migrations/20261214000000_task_photo_audit_and_employee_wages.sql) followed by the [pay rules migration](../supabase/migrations/20261214010000_payroll_work_rules.sql) to a test Supabase project. Run the matching web and Android app versions against that project. Use test accounts and attendance records. Use the Android EAS build, iPhone Safari over HTTPS, and a Vercel preview to cover capture and PDF download.
+Apply the [photo audit and wages migration](../supabase/migrations/20261214000000_task_photo_audit_and_employee_wages.sql), the [pay rules migration](../supabase/migrations/20261214010000_payroll_work_rules.sql), and the [active employee wages migration](../supabase/migrations/20261214020000_active_employees_only_in_wages.sql) in that order on a test Supabase project. Run the matching web and Android app versions against that project. Use test accounts and attendance records. Use the Android EAS build, iPhone Safari over HTTPS, and a Vercel preview to cover capture and PDF download.
 
 ## Owner and employee photo checks
 
@@ -17,7 +17,9 @@ Apply the [photo audit and wages migration](../supabase/migrations/2026121400000
 2. On **Salary summary**, check **This week**, **This month**, **This year**, and **Custom**. Use a range that crosses a rate change. Check one day of pay per clock-in date even when there are multiple clock-ins. A clock-in without a clock-out still counts as a present day.
 3. Try hourly pay at £10 and overtime at £15. An 08:00–18:00 London shift should pay £105. With the overtime rate empty, the same shift should pay £100. An unfinished shift contributes zero regular and overtime hours.
 4. Try monthly pay at £2,200 for June 2026, which has 22 weekdays. Three present days should pay £300. Check that the monthly denominator uses the whole month when the selected range covers only part of it.
-5. Verify **Wage not set** for an employee and for the owner before setup. Check that the grand total equals the sum of displayed employee totals. Download an owner PDF and check its employee wage breakdown, period, and grand total. Confirm clock-in/out and notifications still work with both roles.
+5. Verify **Wage not set** for an active employee without a rate. Confirm all owner accounts are absent from Wage setup and Salary summary, including an owner with historical wage and attendance records. Check that the grand total equals the sum of displayed employee totals.
+6. Download an attendance PDF as owner for an active employee and check the individual wage breakdown and grand total. Set that test employee's `employees.is_active` to `false` and reopen Wages. Confirm the employee is absent from the picker and a historical salary period, and that the grand total drops by their pay for the period. Download their historical attendance PDF as owner. It should show the filtered grand total and omit the individual wage breakdown.
+7. With every test employee inactive, verify **No active employees** in Wage setup and Salary summary and a £0.00 grand total in the summary and owner PDF. Open **Pay settings** and confirm it is available. Set a test employee's `employees.is_active` back to `true` and reopen Wages. Confirm the same rates, historical pay, and attendance are visible again.
 
 ## Paid days and lunch checks
 

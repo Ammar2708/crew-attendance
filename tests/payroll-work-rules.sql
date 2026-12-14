@@ -18,6 +18,7 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '55241000-0000-4000-8000-000000000001', true);
 
 insert into public.employee_wages (employee_id, pay_type, rate, overtime_rate, effective_from) values
+  ('55241000-0000-4000-8000-000000000001', 'daily', 999, null, '2026-12-01'),
   ('55241000-0000-4000-8000-000000000002', 'monthly', 2300, null, '2026-12-01'),
   ('55241000-0000-4000-8000-000000000003', 'hourly', 10, 15, '2026-12-01'),
   ('55241000-0000-4000-8000-000000000004', 'daily', 110, null, '2026-12-01');
@@ -30,6 +31,7 @@ where extract(isodow from d.day) between 1 and 5
   and d.day::date not in ('2026-12-24', '2026-12-28');
 
 insert into public.attendance (employee_id, date, clock_in_time, clock_out_time, clock_in_lat, clock_in_lng) values
+  ('55241000-0000-4000-8000-000000000001', '2026-12-24', '2026-12-24 08:00Z', '2026-12-24 17:00Z', 0, 0),
   ('55241000-0000-4000-8000-000000000002', '2026-12-26', '2026-12-26 08:00Z', '2026-12-26 18:00Z', 0, 0),
   ('55241000-0000-4000-8000-000000000003', '2026-12-20', '2026-12-20 08:00Z', '2026-12-20 18:00Z', 0, 0),
   ('55241000-0000-4000-8000-000000000003', '2026-12-21', '2026-12-21 08:00Z', '2026-12-21 12:00Z', 0, 0),
@@ -95,6 +97,9 @@ begin
   assert (monthly->>'total')::numeric = 300, 'Partial periods credit paid weekdays against the full month';
   assert (hourly->>'total')::numeric = 100, 'Weekend hourly wages use the usual hourly and overtime rates';
   assert (daily->>'total')::numeric = 110, 'Weekend daily wages use the usual daily rate';
+  assert jsonb_path_query_first(summary, '$.employees[*] ? (@.full_name == "Fixture Owner")') is null,
+    'The owner is excluded even with a wage and attendance';
+  assert (summary->>'grand_total')::numeric = 510, 'The grand total includes only active employees';
 
   assert exists (select 1 from public.get_paid_non_working_days('2027-01-04', '2027-01-04')),
     'The effective regional setting includes Scotland’s substitute bank holiday';
@@ -103,17 +108,33 @@ begin
 end;
 $$;
 
-insert into public.payroll_paid_days (day, region) values ('2099-01-05', 'company');
 update public.employees set is_active = false where id = '55241000-0000-4000-8000-000000000002';
 
 do $$
 declare
-  summary jsonb := public.get_salary_summary('2099-01-05', '2099-01-05');
+  summary jsonb := public.get_salary_summary('2026-12-24', '2026-12-28');
 begin
   assert (select archived_on = current_date from public.employees
     where id = '55241000-0000-4000-8000-000000000002'), 'Archiving records the last eligible calendar day';
-  assert (jsonb_path_query_first(summary, '$.employees[*] ? (@.full_name == "Fixture Monthly")')->>'total')::numeric = 0,
-    'Closures after archival do not add monthly pay';
+  assert jsonb_path_query_first(summary, '$.employees[*] ? (@.full_name == "Fixture Monthly")') is null,
+    'An inactive employee is excluded even for a historical period';
+  assert (summary->>'grand_total')::numeric = 210, 'The grand total excludes inactive employees';
+  assert exists (select 1 from public.employee_wages where employee_id = '55241000-0000-4000-8000-000000000002'),
+    'Archiving retains wage rates';
+  assert exists (select 1 from public.attendance where employee_id = '55241000-0000-4000-8000-000000000002'),
+    'Archiving retains attendance';
+end;
+$$;
+
+update public.employees set is_active = true where id = '55241000-0000-4000-8000-000000000002';
+
+do $$
+declare
+  summary jsonb := public.get_salary_summary('2026-12-24', '2026-12-28');
+begin
+  assert (jsonb_path_query_first(summary, '$.employees[*] ? (@.full_name == "Fixture Monthly")')->>'total')::numeric = 300,
+    'Reactivation restores historical pay';
+  assert (summary->>'grand_total')::numeric = 510, 'Reactivation restores the employee to the grand total';
 end;
 $$;
 

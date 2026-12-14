@@ -74,14 +74,15 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Sala
         [`${employee.days_present} days present`, formatWageHours(employee.regular_hours, employee.overtime_hours)],
         ['Employee total', employee.has_wage ? formatMoney(employee.total) : 'Wage not set'],
       ]
-      : [['Employee total', 'Wage not set']];
+      : [];
     if (employee && (employee.unrated_days > 0 || employee.unrated_hours > 0)) {
       totals.push(['Work without a rate', `${employee.unrated_days} days present, ${employee.unrated_hours.toFixed(2)} hrs`]);
     }
+    if (wages.employees.length === 0) totals.push(['No active employees.', '']);
     autoTable(pdf, {
       startY: tableEnd() + 8, margin, theme: 'grid',
       head: [['Wages', `${report.startDate} to ${report.endDate}`]],
-      body: [...totals, ['Grand total for all employees', formatMoney(wages.grand_total)]],
+      body: [...totals, ['Grand total for active employees', formatMoney(wages.grand_total)]],
       styles: { fontSize: 9, cellPadding: 3, textColor: ink },
       headStyles: { fillColor: ink },
     });

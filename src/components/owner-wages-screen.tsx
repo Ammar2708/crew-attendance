@@ -40,8 +40,10 @@ function Action({ label, onPress, disabled = false }: {
 }
 
 function loadRates(employeeId: string) {
-  return supabase.from('employee_wages').select('id, pay_type, rate, overtime_rate, effective_from')
-    .eq('employee_id', employeeId).order('effective_from', { ascending: false }).returns<WageRate[]>();
+  return supabase.from('employee_wages')
+    .select('id, pay_type, rate, overtime_rate, effective_from, employees!inner(id)')
+    .eq('employee_id', employeeId).eq('employees.role', 'employee').eq('employees.is_active', true)
+    .order('effective_from', { ascending: false }).returns<WageRate[]>();
 }
 
 function RateEditor({ employeeId, today }: { employeeId: string; today: string }) {
@@ -146,9 +148,11 @@ function WageSetup({ today }: { today: string }) {
   const [employees, setEmployees] = useState<EmployeeProfile[]>();
   const [selected, setSelected] = useState<string[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
+  const selectedEmployee = employees?.find(({ id }) => id === selected[0]);
   const reload = useCallback(async () => {
     setLoadFailed(false);
     const { data, error } = await supabase.from('employees').select('id, full_name, role, is_active')
+      .eq('role', 'employee').eq('is_active', true)
       .order('full_name').returns<EmployeeProfile[]>();
     setLoadFailed(Boolean(error));
     setEmployees(data ?? undefined);
@@ -163,12 +167,12 @@ function WageSetup({ today }: { today: string }) {
     </View>
   );
   if (!employees) return <ActivityIndicator color={Palette.safety} />;
-  if (employees.length === 0) return <Text style={styles.copy}>No employees found.</Text>;
+  if (employees.length === 0) return <Text style={styles.copy}>No active employees.</Text>;
 
   return (
     <>
       <EmployeePicker employees={employees} value={selected} onChange={setSelected} singleSelect />
-      {selected[0] ? <RateEditor key={selected[0]} employeeId={selected[0]} today={today} /> : null}
+      {selectedEmployee ? <RateEditor key={selectedEmployee.id} employeeId={selectedEmployee.id} today={today} /> : null}
     </>
   );
 }
@@ -228,7 +232,7 @@ function SalaryResults({ start, end }: { start: string; end: string }) {
         <Text style={styles.heading}>Grand total</Text>
         <Text style={styles.heading}>{formatMoney(summary.grand_total)}</Text>
       </View>
-      {summary.employees.length === 0 ? <Text style={styles.copy}>No employees found.</Text> : null}
+      {summary.employees.length === 0 ? <Text style={styles.copy}>No active employees.</Text> : null}
       {summary.employees.map((employee) => <EmployeeBreakdown key={employee.employee_id} employee={employee} />)}
     </>
   );
