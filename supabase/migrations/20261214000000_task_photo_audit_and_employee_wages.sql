@@ -1,28 +1,58 @@
 begin;
 
 alter table public.task_photos
-  alter column captured_at set default now(),
-  add column latitude double precision,
-  add column longitude double precision,
-  add column accuracy double precision,
-  add column address text,
-  add column location_status text not null default 'unavailable',
-  add column server_timestamp boolean not null default false,
-  add constraint task_photos_location_check check (
-    (location_status = 'unavailable' and latitude is null and longitude is null
-      and accuracy is null and address is null)
-    or (location_status = 'available' and latitude is not null and longitude is not null
-      and latitude between -90 and 90 and longitude between -180 and 180
-      and (accuracy is null or (accuracy >= 0 and accuracy < 'Infinity'::double precision))
-      and (address is null or char_length(address) <= 500))
-  );
+  add column if not exists captured_at timestamptz,
+  add column if not exists latitude double precision,
+  add column if not exists longitude double precision,
+  add column if not exists accuracy double precision,
+  add column if not exists address text,
+  add column if not exists location_status text not null default 'unavailable',
+  add column if not exists server_timestamp boolean not null default false;
+
+alter table public.task_photos
+  alter column captured_at set default now();
+
+-- Use the upload time as a legacy timestamp where capture time is missing.
+-- Existing capture times and their verification flags are preserved.
+update public.task_photos
+set captured_at = uploaded_at,
+    server_timestamp = false
+where captured_at is null and uploaded_at is not null;
+
+do $task_photo_constraints$
+begin
+  if not exists (select 1 from public.task_photos where captured_at is null) then
+    alter table public.task_photos alter column captured_at set not null;
+  end if;
+
+  if not exists (
+    select 1 from pg_catalog.pg_constraint
+    where conrelid = 'public.task_photos'::regclass and conname = 'task_photos_location_check'
+  ) then
+    -- Enforce the rule for new writes without rejecting pre-existing metadata.
+    alter table public.task_photos add constraint task_photos_location_check check (
+      location_status is not null and (
+        (location_status = 'unavailable' and latitude is null and longitude is null
+          and accuracy is null and address is null)
+        or (location_status = 'available' and latitude is not null and longitude is not null
+          and latitude between -90 and 90 and longitude between -180 and 180
+          and (accuracy is null or (accuracy >= 0 and accuracy < 'Infinity'::double precision))
+          and (address is null or char_length(address) <= 500))
+      )
+    ) not valid;
+  end if;
+end;
+$task_photo_constraints$;
 
 -- Share photo references under the existing task RLS policy. Allow audit
 -- reads and new writes only through the checked functions below.
+alter table public.task_photos enable row level security;
 revoke all on public.task_photos from public, anon, authenticated;
+revoke all (captured_at, latitude, longitude, accuracy, address, location_status, server_timestamp)
+  on public.task_photos from public, anon, authenticated;
 grant select (id, task_id, photo_url, source, uploaded_at) on public.task_photos to authenticated;
 
-create table public.task_photo_captures (
+create table if not exists public.task_photo_captures (
   id uuid primary key,
   task_id uuid not null references public.tasks(id) on delete cascade,
   captured_by uuid not null references public.employees(id) on delete cascade,
@@ -30,9 +60,9 @@ create table public.task_photo_captures (
 );
 alter table public.task_photo_captures enable row level security;
 revoke all on public.task_photo_captures from public, anon, authenticated;
-create index task_photo_captures_task_idx on public.task_photo_captures(task_id);
+create index if not exists task_photo_captures_task_idx on public.task_photo_captures(task_id);
 
-create function public.begin_task_photo_capture(p_task_id uuid, p_photo_id uuid)
+create or replace function public.begin_task_photo_capture(p_task_id uuid, p_photo_id uuid)
 returns void
 language plpgsql
 security definer
@@ -54,7 +84,7 @@ begin
 end;
 $$;
 
-create function public.submit_task_completion_photos(p_task_id uuid, p_photos jsonb)
+create or replace function public.submit_task_completion_photos(p_task_id uuid, p_photos jsonb)
 returns void
 language plpgsql
 security definer
@@ -120,7 +150,7 @@ begin
 end;
 $$;
 
-create function public.get_task_photo_audit(p_photo_ids uuid[])
+create or replace function public.get_task_photo_audit(p_photo_ids uuid[])
 returns table (
   id uuid, captured_at timestamptz, latitude double precision, longitude double precision,
   accuracy double precision, address text, location_status text, server_timestamp boolean
@@ -148,7 +178,7 @@ grant execute on function public.begin_task_photo_capture(uuid, uuid) to authent
 grant execute on function public.submit_task_completion_photos(uuid, jsonb) to authenticated;
 grant execute on function public.get_task_photo_audit(uuid[]) to authenticated;
 
-create table public.employee_wages (
+create table if not exists public.employee_wages (
   id uuid primary key default gen_random_uuid(),
   employee_id uuid not null references public.employees(id) on delete cascade,
   pay_type text not null check (pay_type in ('daily', 'hourly', 'monthly')),
@@ -163,6 +193,11 @@ alter table public.employee_wages enable row level security;
 revoke all on public.employee_wages from public, anon, authenticated;
 grant select, insert, update, delete on public.employee_wages to authenticated;
 
+drop policy if exists employee_wages_select_owner on public.employee_wages;
+drop policy if exists employee_wages_insert_owner on public.employee_wages;
+drop policy if exists employee_wages_update_owner on public.employee_wages;
+drop policy if exists employee_wages_delete_owner on public.employee_wages;
+
 create policy employee_wages_select_owner on public.employee_wages
   for select to authenticated using ((select public.is_owner()));
 create policy employee_wages_insert_owner on public.employee_wages
@@ -172,7 +207,19 @@ create policy employee_wages_update_owner on public.employee_wages
 create policy employee_wages_delete_owner on public.employee_wages
   for delete to authenticated using ((select public.is_owner()));
 
-create function public.get_salary_summary(p_start_date date, p_end_date date)
+do $install_salary_summary$
+begin
+  -- The work-rules migration can already be in place on manually updated databases.
+  if exists (
+    select 1 from pg_catalog.pg_proc
+    where oid = to_regprocedure('public.get_salary_summary(date,date)')
+      and position('public.get_paid_non_working_days(' in prosrc) > 0
+      and position('public.get_attendance_work_hours(' in prosrc) > 0
+  ) then
+    return;
+  end if;
+
+create or replace function public.get_salary_summary(p_start_date date, p_end_date date)
 returns jsonb
 language plpgsql
 stable
@@ -198,8 +245,8 @@ begin
         0::numeric as regular_hours, 0::numeric as overtime_hours
       from public.attendance a where a.date between p_start_date and p_end_date
     ),
-    -- Match src/lib/work-hours.ts: clip closed shifts to London business
-    -- days, then take overlap with 08:00–17:00 and 17:00–midnight.
+    -- Clip closed shifts to London business days, then take overlap with
+    -- 08:00–17:00 and 17:00–midnight.
     shift_days as (
       select a.employee_id, a.clock_in_time, a.clock_out_time, d.day::date as work_date
       from public.attendance a cross join bounds b
@@ -310,6 +357,8 @@ begin
   );
 end;
 $$;
+end;
+$install_salary_summary$;
 
 revoke all on function public.get_salary_summary(date, date) from public, anon, authenticated;
 grant execute on function public.get_salary_summary(date, date) to authenticated;
