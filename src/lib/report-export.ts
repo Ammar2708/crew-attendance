@@ -71,7 +71,7 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Empl
       day.totalHours.toFixed(2), day.regularHours.toFixed(2), day.overtimeHours.toFixed(2),
       day.unpaidLunchHours.toFixed(2),
       day.isPresent ? (day.isLate ? 'Late' : 'On time')
-        : day.isNonWorkingDay ? 'Non-working day' : day.isWeekday ? 'Absent' : 'Weekend',
+        : day.isWeekday ? 'Absent' : 'Weekend',
     ]) : [['No attendance records in this period.', '', '', '', '', '', '', '']],
     theme: 'striped', styles: { fontSize: 8, cellPadding: 2.5, textColor: ink },
     headStyles: tableHeader, alternateRowStyles: { fillColor: [243, 246, 249] }, rowPageBreak: 'avoid',

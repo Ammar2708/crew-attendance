@@ -62,7 +62,6 @@ export type ReportDay = {
   isPresent: boolean;
   isLate: boolean;
   isWeekday: boolean;
-  isNonWorkingDay: boolean;
 };
 
 export type AttendanceReport = {

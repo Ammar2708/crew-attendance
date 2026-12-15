@@ -20,7 +20,6 @@ import type { EmployeeProfile } from '@/types/tasks';
 
 const PAY_TYPES = [
   { value: 'daily', label: 'Daily' }, { value: 'hourly', label: 'Hourly' },
-  { value: 'monthly', label: 'Monthly' },
 ] as const;
 const PERIODS = [
   { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' },
@@ -193,7 +192,7 @@ function EmployeeBreakdown({ employee }: { employee: EmployeeSalary }) {
       ) : null}
       {employee.has_wage && employee.lines.length === 0 ? <Text style={styles.copy}>No payable work recorded.</Text> : null}
       {employee.lines.map((line) => (
-        <View key={`${line.effective_from}:${line.month ?? ''}`} style={styles.rateLine}>
+        <View key={line.effective_from} style={styles.rateLine}>
           <Text style={styles.label}>{formatWageLinePeriod(line)}</Text>
           <Text style={styles.copy}>{formatWageRate(line)}</Text>
           <Text style={styles.copy}>{formatWageDays(line)}</Text>

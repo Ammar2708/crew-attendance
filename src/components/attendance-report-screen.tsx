@@ -322,7 +322,6 @@ function PhotoLightbox({
 
 function getDayStatus(day: ReportDay) {
   if (day.isPresent) return day.isLate ? 'Late' : 'On time';
-  if (day.isNonWorkingDay) return 'Non-working day';
   return day.isWeekday ? 'Absent' : 'Weekend';
 }
 

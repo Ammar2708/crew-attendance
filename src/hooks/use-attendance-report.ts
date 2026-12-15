@@ -61,7 +61,7 @@ export function getReportRange(view: ReportView, anchorDate: string): ReportRang
 }
 
 async function fetchReportData(employeeId: string, range: ReportRange, isOwner: boolean) {
-  const [employeeResult, attendanceResult, tasksResult, photosResult, hoursResult, paidDaysResult] = await Promise.all([
+  const [employeeResult, attendanceResult, tasksResult, photosResult, hoursResult] = await Promise.all([
     supabase
       .from('employees')
       .select('id, full_name, role, is_active')
@@ -106,13 +106,10 @@ async function fetchReportData(employeeId: string, range: ReportRange, isOwner: 
       .order('uploaded_at', { ascending: false })
       .returns<ReportTaskPhoto[]>(),
     fetchAttendanceWorkHours(employeeId, range.startDate, range.endDate),
-    supabase.rpc('get_paid_non_working_days', {
-      p_start_date: range.startDate, p_end_date: range.endDate,
-    }),
   ]);
 
   const photoDetails = await loadTaskPhotoDetails(photosResult.data ?? [], isOwner).catch(() => null);
-  return { employeeResult, attendanceResult, tasksResult, photosResult, photoDetails, hoursResult, paidDaysResult };
+  return { employeeResult, attendanceResult, tasksResult, photosResult, photoDetails, hoursResult };
 }
 
 function buildReport(
@@ -122,12 +119,10 @@ function buildReport(
   photos: ReportTaskPhoto[],
   photoDetails: Awaited<ReturnType<typeof loadTaskPhotoDetails>>,
   workDays: Awaited<ReturnType<typeof fetchAttendanceWorkHours>>['data'],
-  paidDays: { day: string }[],
   range: ReportRange,
 ): AttendanceReport {
   const attendanceByDate = new Map<string, ReportAttendance[]>();
   const hoursByDate = new Map(workDays.map((day) => [day.work_date, day]));
-  const paidDaySet = new Set(paidDays.map(({ day }) => day));
 
   for (const record of attendance) {
     const records = attendanceByDate.get(record.date) ?? [];
@@ -161,7 +156,6 @@ function buildReport(
       isPresent: records.length > 0,
       isLate: firstRecord ? isLateArrival(firstRecord.clock_in_time) : false,
       isWeekday: dayOfWeek >= 1 && dayOfWeek <= 5,
-      isNonWorkingDay: paidDaySet.has(date),
     });
 
     date = addDaysToDateKey(date, 1);
@@ -207,7 +201,7 @@ function buildReport(
     overtimeHours: days.reduce((total, day) => total + day.overtimeHours, 0),
     unpaidLunchHours: days.reduce((total, day) => total + day.unpaidLunchHours, 0),
     lateArrivalCount: days.filter((day) => day.isLate).length,
-    absenceCount: days.filter((day) => day.isWeekday && !day.isPresent && !day.isNonWorkingDay).length,
+    absenceCount: days.filter((day) => day.isWeekday && !day.isPresent).length,
     totalAssigned: tasks.length,
     totalCompleted,
     completionRate: tasks.length === 0 ? 0 : (totalCompleted / tasks.length) * 100,
@@ -231,14 +225,13 @@ export function useAttendanceReport(employeeId: string, view: ReportView, anchor
       photosResult,
       photoDetails,
       hoursResult,
-      paidDaysResult,
     }: Awaited<ReturnType<typeof fetchReportData>>) => {
       const error =
         employeeResult.error?.message ??
         attendanceResult.error?.message ??
         tasksResult.error?.message ??
         photosResult.error?.message ??
-        ((hoursResult.error || paidDaysResult.error) ? 'Unable to load work hours or the work calendar.' : null) ??
+        (hoursResult.error ? 'Unable to load work hours.' : null) ??
         (photoDetails ? null : 'Unable to load completion photos.') ??
         (employeeResult.data ? null : 'Employee not found.');
 
@@ -252,7 +245,6 @@ export function useAttendanceReport(employeeId: string, view: ReportView, anchor
               photosResult.data ?? [],
               photoDetails,
               hoursResult.data,
-              (paidDaysResult.data ?? []) as { day: string }[],
               range,
             )
           : null,

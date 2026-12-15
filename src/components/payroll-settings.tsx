@@ -2,34 +2,22 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { DateField, isDateKey } from '@/components/date-field';
+import { DateField } from '@/components/date-field';
 import { ledgerControls } from '@/components/site-ledger-ui';
 import { Fonts, Palette } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
-import {
-  formatBusinessDateKey, getDateKeyDayOfWeek, WORK_END_HOUR, WORK_START_HOUR,
-} from '@/lib/work-hours';
+import { WORK_END_HOUR, WORK_START_HOUR } from '@/lib/work-hours';
 
-const BANK_HOLIDAY_REGIONS = [
-  { value: 'england-and-wales', label: 'England and Wales' },
-  { value: 'scotland', label: 'Scotland' },
-  { value: 'northern-ireland', label: 'Northern Ireland' },
-] as const;
-type BankHolidayRegion = (typeof BANK_HOLIDAY_REGIONS)[number]['value'];
 type WorkRule = {
   effective_from: string;
-  bank_holiday_region: BankHolidayRegion;
   lunch_start_minute: number | null;
   lunch_minutes: number;
 };
-type PaidDay = { day: string; region: BankHolidayRegion | 'company' };
 
 const DEFAULT_WORK_RULE: Omit<WorkRule, 'effective_from'> = {
-  bank_holiday_region: 'england-and-wales',
   lunch_start_minute: null,
   lunch_minutes: 0,
 };
-const dateOptions = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } as const;
 
 function formatTime(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
@@ -49,7 +37,6 @@ function SettingsButton({ label, onPress, disabled = false }: {
 function RuleFields({ date, rule, reload }: {
   date: string; rule: Omit<WorkRule, 'effective_from'>; reload: () => Promise<void>;
 }) {
-  const [region, setRegion] = useState(rule.bank_holiday_region);
   const [hasLunch, setHasLunch] = useState(rule.lunch_minutes > 0);
   const [lunchStart, setLunchStart] = useState(formatTime(rule.lunch_start_minute ?? 12 * 60));
   const [lunchMinutes, setLunchMinutes] = useState(String(rule.lunch_minutes || 30));
@@ -73,7 +60,6 @@ function RuleFields({ date, rule, reload }: {
     try {
       const { error } = await supabase.from('payroll_work_rules').upsert({
         effective_from: date,
-        bank_holiday_region: region,
         lunch_start_minute: hasLunch ? start : null,
         lunch_minutes: hasLunch ? length : 0,
       });
@@ -89,16 +75,6 @@ function RuleFields({ date, rule, reload }: {
 
   return (
     <>
-      <Text style={styles.label}>UK bank holiday calendar</Text>
-      <View style={styles.row}>
-        {BANK_HOLIDAY_REGIONS.map((option) => (
-          <Pressable accessibilityRole="radio" accessibilityState={{ checked: region === option.value }}
-            disabled={busy} key={option.value} onPress={() => setRegion(option.value)}
-            style={[styles.button, region === option.value && styles.selected]}>
-            <Text style={styles.label}>{option.label}</Text>
-          </Pressable>
-        ))}
-      </View>
       <View style={styles.row}>
         <Text style={styles.label}>Deduct unpaid lunch</Text>
         <Switch accessibilityLabel="Deduct unpaid lunch" disabled={busy} onValueChange={setHasLunch}
@@ -121,96 +97,20 @@ function RuleFields({ date, rule, reload }: {
   );
 }
 
-async function fetchBankHolidayDates() {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 12_000);
-  try {
-    const response = await fetch('https://www.gov.uk/bank-holidays.json', { signal: controller.signal });
-    if (!response.ok) throw new Error('Bank holiday feed unavailable.');
-    const feed = await response.json() as Record<string, { events?: { date?: string }[] }>;
-    return BANK_HOLIDAY_REGIONS.flatMap(({ value }) => {
-      const events = feed[value]?.events;
-      if (!Array.isArray(events) || events.length === 0) throw new Error('Missing bank holiday region.');
-      return events.map((event): PaidDay => {
-        if (typeof event?.date !== 'string' || !isDateKey(event.date)) throw new Error('Invalid bank holiday date.');
-        return { day: event.date, region: value };
-      });
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-function PaidClosures({ today, days, reload }: { today: string; days: PaidDay[]; reload: () => Promise<void> }) {
-  const [day, setDay] = useState(today);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const closures = days.filter((date) => date.region === 'company');
-  const dayOfWeek = getDateKeyDayOfWeek(day);
-
-  async function changeCalendar(action: 'add' | 'remove' | 'refresh', date = day) {
-    if (busy) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      if (action === 'remove') {
-        const { error } = await supabase.from('payroll_paid_days').delete().eq('day', date).eq('region', 'company');
-        if (error) throw error;
-      } else {
-        const rows = action === 'refresh' ? await fetchBankHolidayDates() : [{ day: date, region: 'company' }];
-        const { error } = await supabase.from('payroll_paid_days').upsert(rows, { ignoreDuplicates: true });
-        if (error) throw error;
-      }
-      await reload();
-      setMessage({
-        add: 'Paid non-working day saved.', remove: 'Company closure removed.', refresh: 'Published UK bank holiday dates imported.',
-      }[action]);
-    } catch {
-      setMessage('Unable to update the calendar. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <View style={styles.card}>
-      <Text style={styles.heading}>Paid non-working days</Text>
-      <Text style={styles.copy}>Monthly pay credits bank holidays and company closures that fall on weekdays.</Text>
-      <DateField label="Company closure date" value={day} onChange={setDay} disabled={busy} />
-      <SettingsButton label="Add paid weekday" disabled={busy || dayOfWeek === 0 || dayOfWeek === 6}
-        onPress={() => void changeCalendar('add')} />
-      {closures.map(({ day: closure }) => (
-        <View key={closure} style={styles.row}>
-          <Text style={styles.label}>{formatBusinessDateKey(closure, dateOptions)}</Text>
-          <SettingsButton label="Remove closure" disabled={busy} onPress={() => void changeCalendar('remove', closure)} />
-        </View>
-      ))}
-      <SettingsButton label={busy ? 'Updating calendar…' : 'Refresh UK bank holidays'} disabled={busy}
-        onPress={() => void changeCalendar('refresh')} />
-      {message ? <Text accessibilityLiveRegion="polite" style={styles.copy}>{message}</Text> : null}
-    </View>
-  );
-}
-
 export function PayrollSettings({ today }: { today: string }) {
   const [date, setDate] = useState(today);
   const [rules, setRules] = useState<WorkRule[]>();
-  const [days, setDays] = useState<PaidDay[]>([]);
   const [failed, setFailed] = useState(false);
   const reload = useCallback(async () => {
     setFailed(false);
-    const [rulesResult, daysResult] = await Promise.all([
-      supabase.from('payroll_work_rules').select('effective_from, bank_holiday_region, lunch_start_minute, lunch_minutes')
-        .order('effective_from', { ascending: false }).returns<WorkRule[]>(),
-      supabase.from('payroll_paid_days').select('day, region').eq('region', 'company')
-        .order('day', { ascending: false }).returns<PaidDay[]>(),
-    ]);
-    if (rulesResult.error || daysResult.error) {
+    const { data, error } = await supabase.from('payroll_work_rules')
+      .select('effective_from, lunch_start_minute, lunch_minutes')
+      .order('effective_from', { ascending: false }).returns<WorkRule[]>();
+    if (error) {
       setFailed(true);
       return;
     }
-    setRules(rulesResult.data);
-    setDays(daysResult.data);
+    setRules(data);
   }, []);
 
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
@@ -224,22 +124,18 @@ export function PayrollSettings({ today }: { today: string }) {
   if (!rules) return <ActivityIndicator color={Palette.safety} />;
   const current = rules.find((rule) => rule.effective_from <= today) ?? DEFAULT_WORK_RULE;
   const selected = rules.find((rule) => rule.effective_from <= date) ?? DEFAULT_WORK_RULE;
-  const region = BANK_HOLIDAY_REGIONS.find((option) => option.value === current.bank_holiday_region)?.label;
 
   return (
-    <>
-      <View style={styles.card}>
-        <Text style={styles.heading}>Company pay rules</Text>
-        <Text style={styles.copy}>
-          {region} · {current.lunch_minutes > 0
-            ? `${current.lunch_minutes} unpaid minutes from ${formatTime(current.lunch_start_minute ?? 0)}`
-            : 'No unpaid lunch deduction'}
-        </Text>
-        <DateField label="Effective date" value={date} onChange={setDate} />
-        <RuleFields key={date} date={date} rule={selected} reload={reload} />
-      </View>
-      <PaidClosures today={today} days={days} reload={reload} />
-    </>
+    <View style={styles.card}>
+      <Text style={styles.heading}>Lunch settings</Text>
+      <Text style={styles.copy}>
+        {current.lunch_minutes > 0
+          ? `${current.lunch_minutes} unpaid minutes from ${formatTime(current.lunch_start_minute ?? 0)}`
+          : 'No unpaid lunch deduction'}
+      </Text>
+      <DateField label="Effective date" value={date} onChange={setDate} />
+      <RuleFields key={date} date={date} rule={selected} reload={reload} />
+    </View>
   );
 }
 
@@ -250,7 +146,6 @@ const styles = StyleSheet.create({
   label: { color: Palette.ink, fontFamily: Fonts.sansSemiBold, fontSize: 14 },
   copy: { color: Palette.steel, fontFamily: Fonts.sans, fontSize: 14 },
   button: { ...ledgerControls.secondary, paddingHorizontal: 10, minHeight: 42 },
-  selected: { backgroundColor: Palette.safety },
   disabled: { opacity: 0.5 },
   input: {
     ...ledgerControls.secondary, paddingHorizontal: 12, minHeight: 44,
