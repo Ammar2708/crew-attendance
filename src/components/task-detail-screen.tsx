@@ -1,5 +1,4 @@
-import { CameraView, type CameraCapturedPicture, useCameraPermissions } from 'expo-camera';
-import { randomUUID } from 'expo-crypto';
+import { useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -20,12 +19,17 @@ import {
   StatusStamp,
   ledgerControls,
 } from '@/components/site-ledger-ui';
+import { TaskCamera } from '@/components/task-camera';
 import { TaskPhotoAudit } from '@/components/task-photo-audit';
+import { TaskVideoPreview } from '@/components/task-video-preview';
 import { Fonts, Palette, Radius } from '@/constants/theme';
 import { useTask } from '@/hooks/use-tasks';
 import { supabase } from '@/lib/supabase';
 import { photoSubmissionErrorMessage } from '@/lib/task-photo-errors';
-import { capturePhotoLocation } from '@/lib/task-photo-location';
+import {
+  MAX_TASK_VIDEO_BYTES, releaseTaskCapture, taskMediaKind, taskMediaUploadMetadata,
+  type CapturedTaskMedia, type TaskMediaKind,
+} from '@/lib/task-media';
 import {
   loadTaskPhotoDetails, type PhotoAudit, type PhotoLocation, type SavedTaskPhoto,
 } from '@/lib/task-photos';
@@ -36,48 +40,12 @@ type TaskDetailScreenProps = {
   isOwner: boolean;
 };
 
-type SelectedPhoto = {
-  id: string;
-  uri: string;
-  location: PhotoLocation;
-  format?: CameraCapturedPicture['format'];
-  contentType?: string;
-};
-
 type PermissionIssue = {
   canAskAgain: boolean;
 };
 
-const IMAGE_MIME_TYPE_BY_EXTENSION: Record<string, string> = {
-  avif: 'image/avif',
-  gif: 'image/gif',
-  heic: 'image/heic',
-  heif: 'image/heif',
-  jpeg: 'image/jpeg',
-  jpg: 'image/jpeg',
-  png: 'image/png',
-  webp: 'image/webp',
-};
-
-function getUploadMetadata(photo: SelectedPhoto) {
-  const uriExtension = photo.uri.split(/[?#]/, 1)[0].match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
-  const mimeExtension = Object.entries(IMAGE_MIME_TYPE_BY_EXTENSION).find(
-    ([, mimeType]) => mimeType === photo.contentType,
-  )?.[0];
-  const extension =
-    photo.format ||
-    mimeExtension ||
-    (uriExtension && IMAGE_MIME_TYPE_BY_EXTENSION[uriExtension] ? uriExtension : null) ||
-    'jpg';
-
-  return {
-    extension,
-    contentType: IMAGE_MIME_TYPE_BY_EXTENSION[extension] ?? 'image/jpeg',
-  };
-}
-
-function CompletedPhotos({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
-  const [photos, setPhotos] = useState<{ id: string; url?: string; audit?: PhotoAudit }[]>();
+function CompletedMedia({ taskId, isOwner }: { taskId: string; isOwner: boolean }) {
+  const [media, setMedia] = useState<{ id: string; url?: string; kind: TaskMediaKind; audit?: PhotoAudit }[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -89,8 +57,9 @@ function CompletedPhotos({ taskId, isOwner }: { taskId: string; isOwner: boolean
         .returns<SavedTaskPhoto[]>();
       if (error) throw error;
       const { urls, audits } = await loadTaskPhotoDetails(data, isOwner);
-      if (current) setPhotos(data.map((photo) => ({
-        id: photo.id, url: urls.get(photo.photo_url), audit: audits.get(photo.id),
+      if (current) setMedia(data.map((entry) => ({
+        id: entry.id, url: urls.get(entry.photo_url), kind: taskMediaKind(entry.photo_url),
+        audit: audits.get(entry.id),
       })));
     }
     void load().catch(() => { if (current) setFailed(true); });
@@ -102,22 +71,26 @@ function CompletedPhotos({ taskId, isOwner }: { taskId: string; isOwner: boolean
       setFailed(false);
       setAttempt((value) => value + 1);
     }}>
-      <Text style={styles.error}>Unable to load completion photos. Try again</Text>
+      <Text style={styles.error}>Unable to load completion attachments. Try again</Text>
     </Pressable>
   );
-  if (!photos) return <ActivityIndicator color={Palette.safety} />;
-  if (photos.length === 0) return <Text style={styles.label}>No completion photos</Text>;
+  if (!media) return <ActivityIndicator color={Palette.safety} />;
+  if (media.length === 0) return <Text style={styles.label}>No completion attachments</Text>;
   return (
     <View style={styles.previewSection}>
-      <Text style={styles.attachedPhotosLabel}>Completion photos</Text>
+      <Text style={styles.attachedPhotosLabel}>Completion attachments</Text>
       <View style={styles.photoGrid}>
-        {photos.map((photo, index) => (
-          <View key={photo.id} style={styles.savedPhoto}>
-            {photo.url ? (
+        {media.map((entry, index) => (
+          <View key={entry.id} style={styles.savedPhoto}>
+            {!entry.url ? (
+              <Text style={styles.label}>{entry.kind === 'video' ? 'Video' : 'Photo'} unavailable</Text>
+            ) : entry.kind === 'video' ? (
+              <TaskVideoPreview uri={entry.url} label={`Play video ${index + 1}`} />
+            ) : (
               <Image accessibilityLabel={`Completion photo ${index + 1}`}
-                source={{ uri: photo.url }} style={styles.savedPhotoImage} />
-            ) : <Text style={styles.label}>Photo unavailable</Text>}
-            {photo.audit ? <TaskPhotoAudit audit={photo.audit} /> : null}
+                source={{ uri: entry.url }} style={styles.savedPhotoImage} />
+            )}
+            {entry.audit ? <TaskPhotoAudit audit={entry.audit} /> : null}
           </View>
         ))}
       </View>
@@ -127,21 +100,30 @@ function CompletedPhotos({ taskId, isOwner }: { taskId: string; isOwner: boolean
 
 export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenProps) {
   const { task, isLoading, errorMessage: taskError, markCompleted } = useTask(taskId, userId, isOwner);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-  const cameraRef = useRef<CameraView>(null);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions({ get: Platform.OS !== 'web' });
+  const captureUris = useRef(new Set<string>());
+  const submissionInFlight = useRef(false);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
-  const [isCameraReady, setIsCameraReady] = useState(false);
-  const [photos, setPhotos] = useState<SelectedPhoto[]>([]);
-  const [isCapturing, setIsCapturing] = useState(false);
+  const [captures, setCaptures] = useState<CapturedTaskMedia[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [permissionIssue, setPermissionIssue] = useState<PermissionIssue | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [justCompleted, setJustCompleted] = useState(false);
 
+  useEffect(() => {
+    const uris = captureUris.current;
+    return () => uris.forEach(releaseTaskCapture);
+  }, []);
+
   async function openCamera() {
     setErrorMessage(null);
     setSuccessMessage(null);
+
+    if (Platform.OS === 'web') {
+      setIsCameraOpen(true);
+      return;
+    }
 
     try {
       const response = cameraPermission?.granted
@@ -153,135 +135,78 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
       }
 
       setPermissionIssue(null);
-      setIsCameraReady(false);
       setIsCameraOpen(true);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to access the camera.');
     }
   }
 
-  async function capturePhoto() {
-    if (!cameraRef.current || !isCameraReady || isCapturing) return;
-
-    setIsCapturing(true);
-    setErrorMessage(null);
-
-    const controller = new AbortController();
-    const stampTimeout = setTimeout(() => controller.abort(), 12_000);
-    try {
-      const id = randomUUID();
-      const stamp = Promise.resolve(supabase.rpc('begin_task_photo_capture', {
-        p_task_id: taskId, p_photo_id: id,
-      }).abortSignal(controller.signal)).catch(() => ({ error: true }));
-      const location = capturePhotoLocation();
-      const capturedPhoto = await cameraRef.current.takePictureAsync({ quality: 0.8 });
-      const { error } = await stamp;
-      if (error) throw new Error('Unable to record the capture time. Check your connection and retake the photo.');
-      const capturedLocation = await location;
-      setPhotos((current) => [
-        ...current,
-        {
-          id,
-          uri: capturedPhoto.uri,
-          location: capturedLocation,
-          format: capturedPhoto.format,
-        },
-      ]);
-      setIsCameraOpen(false);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to take the photo.');
-      setIsCameraOpen(false);
-    } finally {
-      clearTimeout(stampTimeout);
-      setIsCapturing(false);
-    }
+  function addCapture(capture: CapturedTaskMedia) {
+    captureUris.current.add(capture.uri);
+    setCaptures((current) => [...current, capture]);
+    setIsCameraOpen(false);
   }
 
-  function removePhoto(photoId: string) {
-    setPhotos((current) => current.filter((item) => item.id !== photoId));
+  function removeCapture(capture: CapturedTaskMedia) {
+    releaseTaskCapture(capture.uri);
+    captureUris.current.delete(capture.uri);
+    setCaptures((current) => current.filter((item) => item.id !== capture.id));
   }
 
-  async function submitPhotos() {
-    if (photos.length === 0 || !task || isSubmitting) return;
+  async function submitCaptures() {
+    if (captures.length === 0 || !task || submissionInFlight.current) return;
 
+    submissionInFlight.current = true;
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      const photoRows: (PhotoLocation & { id: string; photo_url: string })[] = [];
+      const rows: (PhotoLocation & { id: string; photo_url: string })[] = [];
+      const bucket = supabase.storage.from('task-photos');
 
-      for (const photo of photos) {
-        let photoData: ArrayBuffer;
+      for (const capture of captures) {
+        let bytes: ArrayBuffer;
         if (Platform.OS === 'web') {
-          const response = await fetch(photo.uri);
-          if (!response.ok) throw new Error('Unable to read one of the captured photos.');
-          photoData = await response.arrayBuffer();
+          const response = await fetch(capture.uri);
+          if (!response.ok) throw new Error(`Unable to read the captured ${capture.kind}.`);
+          bytes = await response.arrayBuffer();
         } else {
           const { File } = await import('expo-file-system');
-          photoData = await new File(photo.uri).arrayBuffer();
+          bytes = await new File(capture.uri).arrayBuffer();
         }
-        if (photoData.byteLength === 0) throw new Error('The captured photo is empty. Please take it again.');
+        if (bytes.byteLength === 0) throw new Error(`The captured ${capture.kind} is empty. Please take it again.`);
+        if (capture.kind === 'video' && bytes.byteLength > MAX_TASK_VIDEO_BYTES) {
+          throw new Error('One of the videos is too large. Remove it and record a shorter clip.');
+        }
 
-        const metadata = getUploadMetadata(photo);
-        const contentType = photo.contentType || metadata.contentType;
-        const extension = metadata.extension;
-        const filename = `capture-${photo.id}.${extension}`;
-        const objectPath = `${task.id}/${filename}`;
-        const bucket = supabase.storage.from('task-photos');
-        const { error: uploadError } = await bucket.upload(objectPath, photoData, { contentType });
+        const { contentType, extension } = taskMediaUploadMetadata(capture);
+        const objectPath = `${task.id}/capture-${capture.id}.${extension}`;
+        const { error: uploadError } = await bucket.upload(objectPath, bytes, { contentType });
         // A response can be lost after Storage has already saved the file.
         if (uploadError && !(await bucket.exists(objectPath)).data) throw uploadError;
-        photoRows.push({ id: photo.id, photo_url: objectPath, ...photo.location });
+        rows.push({ id: capture.id, photo_url: objectPath, ...capture.location });
       }
 
-      const { error: photoError } = await supabase.rpc('submit_task_completion_photos', {
-        p_task_id: task.id, p_photos: photoRows,
+      const { error } = await supabase.rpc('submit_task_completion_photos', {
+        p_task_id: task.id, p_photos: rows,
       });
-      if (photoError) throw photoError;
+      if (error) throw error;
 
       markCompleted();
-      const submittedPhotoCount = photos.length;
-      setPhotos([]);
+      captureUris.current.forEach(releaseTaskCapture);
+      captureUris.current.clear();
+      setCaptures([]);
       setJustCompleted(true);
-      setSuccessMessage(
-        `${submittedPhotoCount} ${submittedPhotoCount === 1 ? 'photo' : 'photos'} submitted and task marked completed.`,
-      );
+      setSuccessMessage('Task completed and attachments saved.');
     } catch (error) {
       setErrorMessage(photoSubmissionErrorMessage(error));
     } finally {
+      submissionInFlight.current = false;
       setIsSubmitting(false);
     }
   }
 
   if (isCameraOpen) {
-    return (
-      <View style={styles.cameraScreen}>
-        <CameraView
-          facing="back"
-          mode="picture"
-          onCameraReady={() => setIsCameraReady(true)}
-          onMountError={({ message }) => {
-            setErrorMessage(message);
-            setIsCameraOpen(false);
-          }}
-          ref={cameraRef}
-          style={StyleSheet.absoluteFill}
-        />
-        <SafeAreaView style={styles.cameraControls}>
-          <Pressable disabled={isCapturing} onPress={() => setIsCameraOpen(false)} style={styles.cameraCancel}>
-            <Text style={styles.cameraCancelText}>Cancel</Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Take photo"
-            accessibilityRole="button"
-            disabled={!isCameraReady || isCapturing}
-            onPress={() => void capturePhoto()}
-            style={[styles.shutter, (!isCameraReady || isCapturing) && styles.disabled]}>
-            {isCapturing ? <ActivityIndicator color={Palette.ink} /> : <View style={styles.shutterInner} />}
-          </Pressable>
-          <View style={styles.cameraControlSpacer} />
-        </SafeAreaView>
-      </View>
-    );
+    return <TaskCamera taskId={taskId} onCapture={addCapture} onClose={() => setIsCameraOpen(false)} />;
   }
 
   return (
@@ -321,21 +246,24 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
               </>
             ) : null}
 
-            {photos.length > 0 ? (
+            {captures.length > 0 ? (
               <View style={styles.previewSection}>
                 <Text style={styles.attachedPhotosLabel}>
-                  {photos.length} {photos.length === 1 ? 'photo' : 'photos'} attached
+                  {captures.length} {captures.length === 1 ? 'attachment' : 'attachments'}
                 </Text>
                 <View style={styles.photoGrid}>
-                  {photos.map((photo, index) => (
-                    <View key={photo.id} style={styles.photoTile}>
-                      <Image source={{ uri: photo.uri }} style={styles.photoThumbnail} />
+                  {captures.map((capture, index) => (
+                    <View key={capture.id} style={styles.photoTile}>
+                      {capture.kind === 'video' ? (
+                        <TaskVideoPreview uri={capture.uri} label={`Review video ${index + 1}`} />
+                      ) : <Image accessibilityLabel={`Captured photo ${index + 1}`}
+                        source={{ uri: capture.uri }} style={styles.photoThumbnail} />}
                       <Pressable
-                        accessibilityLabel={`Remove photo ${index + 1}`}
+                        accessibilityLabel={`Remove ${capture.kind} ${index + 1}`}
                         accessibilityRole="button"
                         disabled={isSubmitting}
                         hitSlop={8}
-                        onPress={() => removePhoto(photo.id)}
+                        onPress={() => removeCapture(capture)}
                         style={({ pressed }) => [
                           styles.removePhotoButton,
                           pressed && styles.pressed,
@@ -347,15 +275,17 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
                 </View>
                 <View style={styles.addPhotoActions}>
                   <Pressable
+                    accessibilityRole="button"
                     disabled={isSubmitting}
                     onPress={() => void openCamera()}
                     style={[styles.primaryButton, styles.addPhotoButton]}>
-                    <Text style={styles.primaryButtonText}>Take photo</Text>
+                    <Text style={styles.primaryButtonText}>Add photo or video</Text>
                   </Pressable>
                 </View>
                 <Pressable
+                  accessibilityRole="button"
                   disabled={isSubmitting}
-                  onPress={() => void submitPhotos()}
+                  onPress={() => void submitCaptures()}
                   style={[
                     styles.primaryButton,
                     styles.submitButton,
@@ -365,7 +295,7 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
                     <ActivityIndicator color={Palette.ink} />
                   ) : (
                     <Text style={styles.primaryButtonText}>
-                      Submit {photos.length} {photos.length === 1 ? 'photo' : 'photos'}
+                      Submit and complete task
                     </Text>
                   )}
                 </Pressable>
@@ -376,14 +306,15 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
                   <CheckmarkDraw animate={justCompleted} />
                   <Text style={styles.completedMessageText}>This task is completed.</Text>
                 </View>
-                <CompletedPhotos taskId={task.id} isOwner={isOwner} />
+                <CompletedMedia taskId={task.id} isOwner={isOwner} />
               </>
             ) : (
               <View style={styles.photoSourceActions}>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => void openCamera()}
                   style={[styles.primaryButton, styles.photoSourceButton]}>
-                  <Text style={styles.primaryButtonText}>Take photo</Text>
+                  <Text style={styles.primaryButtonText}>Open camera</Text>
                 </Pressable>
               </View>
             )}
@@ -391,7 +322,7 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
             {permissionIssue ? (
               <View style={styles.notice}>
                 <Text style={styles.error}>
-                  Camera permission is required to photograph this task.
+                  Camera permission is required to capture photos or videos.
                 </Text>
                 <Pressable
                   onPress={() =>
@@ -504,11 +435,4 @@ const styles = StyleSheet.create({
   completedMessageText: { color: Palette.onSite, fontFamily: Fonts.sansSemiBold, fontSize: 14 },
   disabled: { opacity: 0.6 },
   pressed: { opacity: 0.65 },
-  cameraScreen: { flex: 1, backgroundColor: Palette.ink },
-  cameraControls: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', paddingHorizontal: 28, paddingBottom: 28 },
-  cameraCancel: { width: 72, paddingVertical: 12 },
-  cameraCancelText: { color: Palette.surface, fontFamily: Fonts.sansBold, fontSize: 16 },
-  cameraControlSpacer: { width: 72 },
-  shutter: { width: 76, height: 76, borderRadius: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: Palette.surface },
-  shutterInner: { width: 62, height: 62, borderRadius: 31, borderWidth: 3, borderColor: Palette.ink },
 });

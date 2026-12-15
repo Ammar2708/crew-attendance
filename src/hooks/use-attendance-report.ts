@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { attendanceHourTotals, fetchAttendanceWorkHours } from '@/lib/attendance-hours';
 import { supabase } from '@/lib/supabase';
+import { taskMediaKind } from '@/lib/task-media';
 import { loadTaskPhotoDetails } from '@/lib/task-photos';
 import {
   addDaysToDateKey,
@@ -177,6 +178,7 @@ function buildReport(
     completedAt: taskPhotos[0].uploaded_at,
     photos: taskPhotos.map((photo) => ({
       id: photo.id,
+      kind: taskMediaKind(photo.photo_url),
       url: photoDetails.urls.get(photo.photo_url) ?? null,
       source: photo.source,
       audit: photoDetails.audits.get(photo.id),

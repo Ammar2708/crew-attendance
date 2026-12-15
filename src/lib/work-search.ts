@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import { taskMediaKind, type TaskMediaKind } from '@/lib/task-media';
 import { loadTaskPhotoDetails, type PhotoAudit, type SavedTaskPhoto } from '@/lib/task-photos';
 import { BUSINESS_TIMEZONE } from '@/lib/work-hours';
 
@@ -37,6 +38,7 @@ export type WorkSearchPage = {
 
 export type WorkPhoto = {
   id: string;
+  kind: TaskMediaKind;
   url?: string;
   audit?: PhotoAudit;
 };
@@ -84,6 +86,6 @@ export async function getWorkPhotos(taskId: string, snapshot: string, offset: nu
   if (error) throw error;
   const { urls, audits } = await loadTaskPhotoDetails(data, true);
   return data.map((photo) => ({
-    id: photo.id, url: urls.get(photo.photo_url), audit: audits.get(photo.id),
+    id: photo.id, url: urls.get(photo.photo_url), audit: audits.get(photo.id), kind: taskMediaKind(photo.photo_url),
   }));
 }

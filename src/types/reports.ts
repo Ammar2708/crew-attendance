@@ -1,6 +1,7 @@
 import type { AttendanceCoordinates } from '@/types/attendance';
 import type { EmployeeProfile } from '@/types/tasks';
 import type { PhotoAudit } from '@/lib/task-photos';
+import type { TaskMediaKind } from '@/lib/task-media';
 
 export type ReportView = 'weekly' | 'monthly' | 'yearly';
 
@@ -44,6 +45,7 @@ export type ReportCompletedTask = {
 
 export type ReportCompletedTaskPhoto = {
   id: string;
+  kind: TaskMediaKind;
   url: string | null;
   source: 'camera' | 'gallery';
   audit?: PhotoAudit;

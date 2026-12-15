@@ -113,7 +113,7 @@ export async function downloadWorkSearchPart({
     startY: 38, margin: MARGIN, theme: 'plain',
     body: [
       ...searchSummary(filters, employeeName),
-      ['Matching records', `${taskCount} tasks, ${photoCount} photos`],
+      ['Matching records', `${taskCount} tasks, ${photoCount} attachments`],
       ['PDF', `Part ${position.part}`],
     ],
     styles: { fontSize: 10, cellPadding: 2, overflow: 'linebreak' },
@@ -133,7 +133,7 @@ export async function downloadWorkSearchPart({
         ...(task.completed_at ? [['Completed', formatWorkTime(task.completed_at)]] : []),
         ...(task.due_date ? [['Due date', task.due_date]] : []),
         ['Notes', task.notes ?? 'No notes'],
-        ['Photos', String(task.photo_count)],
+        ['Attachments', String(task.photo_count)],
       ],
       styles: { fontSize: 9, cellPadding: 2.5, overflow: 'linebreak' },
       columnStyles: { 0: { cellWidth: 75 } },
@@ -142,7 +142,7 @@ export async function downloadWorkSearchPart({
 
   async function writePhoto(photo: WorkPhoto, number: number) {
     let image: { bytes: Uint8Array; width: number; height: number } | undefined;
-    if (photo.url) {
+    if (photo.kind === 'photo' && photo.url) {
       try {
         const bytes = await photoBytes(photo.url);
         const properties = pdf.getImageProperties(bytes);
@@ -152,10 +152,12 @@ export async function downloadWorkSearchPart({
         // Retain the entry and its audit information if a stored image is unreadable.
       }
     }
-    if (!image) unavailableImages += 1;
+    if (photo.kind === 'photo' && !image) unavailableImages += 1;
     const { audit } = photo;
     const lines = [
-      `Photo ${number}${image ? '' : ' - image unavailable'}`,
+      photo.kind === 'video'
+        ? `Video ${number} - play in Work Search`
+        : `Photo ${number}${image ? '' : ' - image unavailable'}`,
       audit ? formatPhotoCaptureTime(audit) : 'Capture time unavailable',
       audit ? formatPhotoAddress(audit) : 'Location unavailable',
     ];
@@ -192,7 +194,7 @@ export async function downloadWorkSearchPart({
     const limit = Math.min(task.photo_count - photoOffset, MAX_PHOTOS - photosWritten);
     if (limit > 0) {
       const photos = await getWorkPhotos(task.id, snapshot, photoOffset, limit);
-      if (photos.length !== limit) throw new Error('The photos changed. Run the search again before downloading.');
+      if (photos.length !== limit) throw new Error('The attachments changed. Run the search again before downloading.');
       for (const [index, photo] of photos.entries()) {
         await writePhoto(photo, photoOffset + index + 1);
       }

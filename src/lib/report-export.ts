@@ -121,13 +121,13 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Empl
       autoTable(pdf, {
         startY: tableEnd() + 4, margin, theme: 'grid',
         head: [[task.title, group.date === 'unknown' ? 'Completion date unavailable' : group.date]],
-        body: [[task.siteAddress, task.photos.length ? `${task.photos.length} completion photo(s)` : 'No photos']],
+        body: [[task.siteAddress, task.photos.length ? `${task.photos.length} completion attachment(s)` : 'No attachments']],
         styles: { fontSize: 9, cellPadding: 3, textColor: ink }, headStyles: tableHeader,
         rowPageBreak: 'avoid',
       });
       for (const [index, photo] of task.photos.entries()) {
         let image: { bytes: Uint8Array; width: number; height: number } | undefined;
-        if (photo.url) {
+        if (photo.kind === 'photo' && photo.url) {
           try {
             const response = await fetch(photo.url);
             if (response.ok) {
@@ -140,8 +140,9 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Empl
             // Keep the task and its audit details if the picture cannot be embedded.
           }
         }
-        const lines = [`${task.title} · Photo ${index + 1}`];
-        if (!image) lines.push('Photo unavailable');
+        const lines = [`${task.title} · ${photo.kind === 'video' ? 'Video' : 'Photo'} ${index + 1}`];
+        if (photo.kind === 'video') lines.push('Play video in Task Details');
+        else if (!image) lines.push('Photo unavailable');
         if (photo.audit) {
           lines.push(formatPhotoCaptureTime(photo.audit), formatPhotoAddress(photo.audit));
           if (photo.audit.latitude !== null && photo.audit.longitude !== null) {

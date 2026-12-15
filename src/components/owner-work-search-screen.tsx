@@ -8,6 +8,7 @@ import { isDateKey } from '@/components/date-field';
 import { EmployeePicker } from '@/components/employee-picker';
 import { StatusStamp, ledgerControls } from '@/components/site-ledger-ui';
 import { TaskPhotoAudit } from '@/components/task-photo-audit';
+import { TaskVideoPreview } from '@/components/task-video-preview';
 import { WorkLabelField } from '@/components/work-label-field';
 import { Fonts, Layout, Palette } from '@/constants/theme';
 import { supabase } from '@/lib/supabase';
@@ -51,14 +52,15 @@ function WorkPhotoCard({ photo, number }: { photo: WorkPhoto; number: number }) 
   const url = photo.url;
   return (
     <View style={styles.photo}>
-      {url && !unavailable ? (
+      {url && photo.kind === 'video' ? <TaskVideoPreview uri={url} label={`Play video ${number}`} />
+        : url && !unavailable ? (
         <Pressable accessibilityRole="link" accessibilityLabel={`Open full photo ${number}`}
           onPress={() => void Linking.openURL(url).catch(() => setUnavailable(true))}>
           <Image source={url} contentFit="contain" cachePolicy="memory" loading="lazy"
             accessibilityLabel={`Photo ${number}`} style={styles.thumbnail}
             onError={() => setUnavailable(true)} />
         </Pressable>
-      ) : <Text style={styles.copy}>{`Photo ${number} unavailable`}</Text>}
+      ) : <Text style={styles.copy}>{`${photo.kind === 'video' ? 'Video' : 'Photo'} ${number} unavailable`}</Text>}
       {photo.audit ? <TaskPhotoAudit audit={photo.audit} /> : <Text style={styles.copy}>Capture details unavailable</Text>}
     </View>
   );
@@ -79,12 +81,12 @@ function WorkPhotoPage({ task, snapshot, offset }: { task: WorkTask; snapshot: s
 
   if (failed) return (
     <View style={styles.section}>
-      <Text accessibilityRole="alert" style={styles.error}>Unable to load these photos.</Text>
-      <Button label="Retry photos" onPress={() => { setFailed(false); setAttempt(attempt + 1); }} />
+      <Text accessibilityRole="alert" style={styles.error}>Unable to load these attachments.</Text>
+      <Button label="Retry attachments" onPress={() => { setFailed(false); setAttempt(attempt + 1); }} />
     </View>
   );
   if (!photos) return <ActivityIndicator color={Palette.safety} />;
-  if (photos.length === 0) return <Text style={styles.copy}>This photo page is empty. Run the search again.</Text>;
+  if (photos.length === 0) return <Text style={styles.copy}>This page is empty. Run the search again.</Text>;
   return (
     <View style={styles.photoGrid}>
       {photos.map((photo, index) => (
@@ -101,8 +103,8 @@ function WorkPhotos({ task, snapshot }: { task: WorkTask; snapshot: string }) {
       <WorkPhotoPage key={offset} task={task} snapshot={snapshot} offset={offset} />
       {task.photo_count > PHOTO_PAGE_SIZE ? (
         <View style={styles.actions}>
-          <Button label="Previous photos" disabled={offset === 0} onPress={() => setOffset(offset - PHOTO_PAGE_SIZE)} />
-          <Button label="Next photos" disabled={offset + PHOTO_PAGE_SIZE >= task.photo_count}
+          <Button label="Previous attachments" disabled={offset === 0} onPress={() => setOffset(offset - PHOTO_PAGE_SIZE)} />
+          <Button label="Next attachments" disabled={offset + PHOTO_PAGE_SIZE >= task.photo_count}
             onPress={() => setOffset(offset + PHOTO_PAGE_SIZE)} />
           <Text style={styles.copy}>
             {`${offset + 1}–${Math.min(offset + PHOTO_PAGE_SIZE, task.photo_count)} of ${task.photo_count}`}
@@ -136,10 +138,10 @@ function WorkResultCard({ task, snapshot, expanded, toggle }: {
       {task.photo_count > 0 ? (
         <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={styles.button} onPress={toggle}>
           <Text style={styles.label}>
-            {`${expanded ? 'Hide' : 'Show'} ${task.photo_count} ${task.photo_count === 1 ? 'photo' : 'photos'}`}
+            {`${expanded ? 'Hide' : 'Show'} ${task.photo_count} ${task.photo_count === 1 ? 'attachment' : 'attachments'}`}
           </Text>
         </Pressable>
-      ) : <Text style={styles.copy}>No photos</Text>}
+      ) : <Text style={styles.copy}>No attachments</Text>}
       {expanded ? <WorkPhotos task={task} snapshot={snapshot} /> : null}
     </View>
   );
@@ -272,7 +274,7 @@ export function OwnerWorkSearchScreen() {
                 value={filters.end} onChangeText={(value) => changeFilter('end', value)} style={styles.input} />
             </View>
           </View>
-          <Text style={styles.copy}>Work dates use London time. They reflect completion when photos are submitted, or assignment otherwise.</Text>
+          <Text style={styles.copy}>Work dates use London time. They reflect completion when attachments are submitted, or assignment otherwise.</Text>
           <Text style={styles.label}>Employee filter</Text>
           {employeeError ? (
             <View style={styles.actions}>
@@ -295,7 +297,7 @@ export function OwnerWorkSearchScreen() {
         {result ? (
           <View style={styles.section}>
             <Text accessibilityLiveRegion="polite" style={styles.title}>
-              {`${result.taskCount} ${result.taskCount === 1 ? 'task' : 'tasks'} · ${result.photoCount} ${result.photoCount === 1 ? 'photo' : 'photos'}`}
+              {`${result.taskCount} ${result.taskCount === 1 ? 'task' : 'tasks'} · ${result.photoCount} ${result.photoCount === 1 ? 'attachment' : 'attachments'}`}
             </Text>
             {result.taskCount === 0 ? <Text style={styles.copy}>No work matches these filters.</Text> : (
               <>

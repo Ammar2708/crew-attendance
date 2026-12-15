@@ -18,6 +18,7 @@ import { groupCompletedTasksByDate } from '@/lib/completed-task-dates';
 
 import { LocationLink } from '@/components/location-link';
 import { TaskPhotoAudit } from '@/components/task-photo-audit';
+import { TaskVideoPreview } from '@/components/task-video-preview';
 import {
   FolderToggle,
   LedgerPressable,
@@ -53,20 +54,20 @@ function formatTime(value: string | null) {
   });
 }
 
-async function downloadPhotoInBrowser(url: string, photoId: string) {
+async function downloadAttachmentInBrowser(url: string, attachmentId: string) {
   const pathname = new URL(url).pathname;
   const extension = pathname.match(/\.([a-z0-9]+)$/i)?.[1]?.toLowerCase();
-  const supportedExtension = extension && ['avif', 'heic', 'heif', 'jpeg', 'jpg', 'png', 'webp'].includes(extension)
+  const supportedExtension = extension && ['avif', 'heic', 'heif', 'jpeg', 'jpg', 'png', 'webp', 'mp4', 'mov', 'webm'].includes(extension)
     ? extension
     : 'jpg';
   const response = await fetch(url);
-  if (!response.ok) throw new Error('Unable to download this picture.');
+  if (!response.ok) throw new Error('Unable to download the attachment.');
 
-  const imageBlob = await response.blob();
-  const downloadUrl = window.URL.createObjectURL(imageBlob);
+  const blob = await response.blob();
+  const downloadUrl = window.URL.createObjectURL(blob);
   const downloadLink = document.createElement('a');
   downloadLink.href = downloadUrl;
-  downloadLink.download = `completion-${photoId}-${Date.now()}.${supportedExtension}`;
+  downloadLink.download = `completion-${attachmentId}-${Date.now()}.${supportedExtension}`;
   document.body.appendChild(downloadLink);
   downloadLink.click();
   downloadLink.remove();
@@ -161,7 +162,9 @@ function CompletedTasksSection({
                     <View style={styles.taskPhotoGrid}>
                       {task.photos.map((photo, index) => (
                         <View key={photo.id} style={styles.thumbnailColumn}>
-                          {photo.url ? (
+                          {photo.url && photo.kind === 'video' ? (
+                            <TaskVideoPreview uri={photo.url} label={`Play video ${index + 1}`} />
+                          ) : photo.url ? (
                             <LedgerPressable
                               accessibilityHint={`Opens completion photo ${index + 1} for ${task.title}`}
                               accessibilityRole="button"
@@ -177,16 +180,16 @@ function CompletedTasksSection({
                             </LedgerPressable>
                           ) : (
                             <View style={styles.photoUnavailable}>
-                              <Text style={styles.photoUnavailableText}>Photo unavailable</Text>
+                              <Text style={styles.photoUnavailableText}>{photo.kind === 'video' ? 'Video' : 'Photo'} unavailable</Text>
                             </View>
                           )}
                           {Platform.OS === 'web' && photo.url ? (
                             <Pressable
-                              accessibilityLabel={`Download completion photo ${index + 1} for ${task.title}`}
+                              accessibilityLabel={`Download completion ${photo.kind} ${index + 1} for ${task.title}`}
                               accessibilityRole="button"
                               onPress={() => {
-                                void downloadPhotoInBrowser(photo.url!, photo.id).catch(() => {
-                                  Alert.alert('Download failed', 'Unable to save this picture. Please try again.');
+                                void downloadAttachmentInBrowser(photo.url!, photo.id).catch(() => {
+                                  Alert.alert('Download failed', 'Unable to save this attachment. Please try again.');
                                 });
                               }}
                               style={({ pressed }) => [styles.webDownloadButton, pressed && styles.pressed]}>
@@ -201,7 +204,7 @@ function CompletedTasksSection({
                       ))}
                 </View>
               ) : (
-                <Text style={styles.noTaskPhotos}>No completion photos</Text>
+                <Text style={styles.noTaskPhotos}>No completion attachments</Text>
               )}
             </View>
               ))}
@@ -242,7 +245,7 @@ function PhotoLightbox({
       const filename = `completion-${activePhoto.photo.id}-${Date.now()}.${supportedExtension}`;
 
       if (Platform.OS === 'web') {
-        await downloadPhotoInBrowser(url, activePhoto.photo.id);
+        await downloadAttachmentInBrowser(url, activePhoto.photo.id);
         return;
       }
 

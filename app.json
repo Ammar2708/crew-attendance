@@ -33,17 +33,19 @@
     "plugins": [
       "expo-router",
       "expo-dev-client",
+      "expo-video",
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow Prime Build Work Limited to use location for attendance, task site lookup, and task completion photos."
+          "locationWhenInUsePermission": "Allow Prime Build Work Limited to use location for attendance, task site lookup, and task completion captures."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Prime Build Work Limited to take task completion photos.",
-          "recordAudioAndroid": false,
+          "cameraPermission": "Allow Prime Build Work Limited to capture photos and videos for task completion.",
+          "microphonePermission": "Allow Prime Build Work Limited to record audio in task completion videos.",
+          "recordAudioAndroid": true,
           "barcodeScannerEnabled": false
         }
       ],

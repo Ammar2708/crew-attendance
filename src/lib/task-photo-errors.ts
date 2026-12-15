@@ -3,5 +3,5 @@ export function photoSubmissionErrorMessage(error: unknown) {
       typeof error.message === 'string' && error.message.trim()) {
     return error.message;
   }
-  return 'Unable to submit the photos. Please try again.';
+  return 'Unable to submit the attachments. Please try again.';
 }
