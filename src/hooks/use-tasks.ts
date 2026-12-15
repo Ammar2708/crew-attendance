@@ -54,12 +54,18 @@ export function useEmployeeTasks(userId: string) {
   return { tasks, isLoading, errorMessage, reload };
 }
 
-function fetchTask(taskId: string, userId: string, isOwner: boolean) {
-  const query = supabase
-    .from('tasks')
-    .select(`${TASK_FIELDS}, area, project_name`)
-    .eq('id', taskId);
-  return (isOwner ? query : query.eq('assigned_to', userId)).maybeSingle<TaskDetail>();
+async function fetchTask(taskId: string, userId: string, isOwner: boolean) {
+  const selectTask = (fields: string) => {
+    const query = supabase.from('tasks').select(fields).eq('id', taskId);
+    return isOwner ? query : query.eq('assigned_to', userId);
+  };
+
+  const result = await selectTask(`${TASK_FIELDS}, area, project_name`).maybeSingle<TaskDetail>();
+  if (result.error?.code !== '42703') return result;
+
+  // The work-search migration adds the optional labels.
+  const { data, error } = await selectTask(TASK_FIELDS).maybeSingle<Task>();
+  return { data: data ? { ...data, area: null, project_name: null } : null, error };
 }
 
 export function useTask(taskId: string, userId: string, isOwner: boolean) {
