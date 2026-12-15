@@ -9,9 +9,9 @@ function OwnerRoute({ userId }: { userId: string }) {
   const { profile, isLoading } = useEmployeeProfile(userId);
 
   if (isLoading) return <ScreenLoading />;
-  if (profile?.role !== 'owner') return <Redirect href="/" />;
+  if (!profile?.is_active || profile.role !== 'owner') return <Redirect href="/" />;
 
-  return <OwnerAssignTaskScreen ownerId={userId} />;
+  return <OwnerAssignTaskScreen />;
 }
 
 export default function AssignTaskRoute() {

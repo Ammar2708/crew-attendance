@@ -312,6 +312,8 @@ export function TaskDetailScreen({ taskId, userId, isOwner }: TaskDetailScreenPr
             </View>
             <Text style={styles.label}>Site address</Text>
             <Text style={styles.address}>{task.site_address}</Text>
+            {task.area ? <Text style={styles.address}>{`Area / Site: ${task.area}`}</Text> : null}
+            {task.project_name ? <Text style={styles.address}>{`Project: ${task.project_name}`}</Text> : null}
             {task.due_date ? (
               <>
                 <Text style={styles.label}>Due date</Text>

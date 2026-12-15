@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EmployeePicker } from '@/components/employee-picker';
 import { StatusStamp, ledgerControls } from '@/components/site-ledger-ui';
+import { WorkLabelField } from '@/components/work-label-field';
 import { Fonts, Layout, Palette } from '@/constants/theme';
 import { useOwnerTasks } from '@/hooks/use-tasks';
 import { supabase } from '@/lib/supabase';
@@ -35,7 +36,7 @@ function isValidDate(value: string) {
   return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
 }
 
-export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
+export function OwnerAssignTaskScreen() {
   const {
     employees,
     tasks,
@@ -47,6 +48,9 @@ export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [siteAddress, setSiteAddress] = useState('');
+  const [area, setArea] = useState('');
+  const [projectName, setProjectName] = useState('');
+  const [notes, setNotes] = useState('');
   const [taskLocation, setTaskLocation] = useState<AttendanceCoordinates | null>(null);
   const [addressSuggestions, setAddressSuggestions] = useState<TaskAddressSuggestion[]>([]);
   const [isSuggestingAddress, setIsSuggestingAddress] = useState(false);
@@ -160,30 +164,17 @@ export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
     setFormError(null);
     setSuccessMessage(null);
 
-    const tasksToAssign = selectedEmployeeIds.map((employeeId) => ({
-      assigned_to: employeeId,
-      assigned_by: ownerId,
-      title: title.trim(),
-      site_address: siteAddress.trim(),
-      due_date: normalizedDueDate || null,
-      status: 'pending',
-    }));
-    const { error: locationInsertError } = await supabase.from('tasks').insert(
-      tasksToAssign.map((task) => ({
-        ...task,
-        site_lat: taskLocation.latitude,
-        site_lng: taskLocation.longitude,
-      })),
-    );
-
-    // Keep assignment available while the nullable coordinate migration is rolling out.
-    // The human-readable/reverse-geocoded site address still preserves the selected point.
-    const isMissingLocationColumn =
-      locationInsertError?.code === 'PGRST204' &&
-      /site_(lat|lng)/.test(locationInsertError.message);
-    const error = isMissingLocationColumn
-      ? (await supabase.from('tasks').insert(tasksToAssign)).error
-      : locationInsertError;
+    const { error } = await supabase.rpc('assign_work_tasks', {
+      p_employee_ids: selectedEmployeeIds,
+      p_title: title.trim(),
+      p_address: siteAddress.trim(),
+      p_lat: taskLocation.latitude,
+      p_lng: taskLocation.longitude,
+      p_due: normalizedDueDate || null,
+      p_area: area,
+      p_project: projectName,
+      p_notes: notes,
+    });
 
     if (error) {
       setFormError(error.message);
@@ -193,6 +184,9 @@ export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
 
     setTitle('');
     setSiteAddress('');
+    setArea('');
+    setProjectName('');
+    setNotes('');
     setTaskLocation(null);
     setDueDate('');
     setSuccessMessage(
@@ -261,6 +255,16 @@ export function OwnerAssignTaskScreen({ ownerId }: { ownerId: string }) {
           ) : siteAddress.trim().length >= 3 && !taskLocation ? (
             <Text style={styles.suggestionStatus}>No matches yet. Add the town or postcode.</Text>
           ) : null}
+
+          <View style={styles.workFields}>
+            <WorkLabelField label="Area / Site (optional)" field="area" value={area}
+              onChange={setArea} disabled={isSubmitting} />
+            <WorkLabelField label="Project name (optional)" field="project" value={projectName}
+              onChange={setProjectName} disabled={isSubmitting} />
+          </View>
+          <Text style={styles.label}>Owner notes (optional)</Text>
+          <TextInput accessibilityLabel="Owner notes" editable={!isSubmitting} multiline maxLength={2000}
+            value={notes} onChangeText={setNotes} style={[styles.input, styles.multilineInput]} />
 
           <Text style={styles.label}>Employees</Text>
           <EmployeePicker
@@ -371,6 +375,7 @@ const styles = StyleSheet.create({
   input: { ...ledgerControls.input },
   dateInput: { fontFamily: Fonts.mono },
   multilineInput: { minHeight: 88, paddingTop: 13, textAlignVertical: 'top' },
+  workFields: { gap: 14, marginTop: 18 },
   suggestionStatus: { color: Palette.steel, fontFamily: Fonts.sans, fontSize: 12, marginTop: 8 },
   suggestionList: {
     marginTop: 6,

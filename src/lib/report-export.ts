@@ -15,7 +15,7 @@ const ink: [number, number, number] = [26, 43, 62];
 const tableHeader: Partial<Styles> = { fillColor: [235, 240, 245], textColor: ink, fontStyle: 'bold' };
 const margin = { top: 20, left: 16, right: 16, bottom: 22 };
 
-async function createReportDocument(title: string, documentTitle = title) {
+export async function createReportDocument(title: string, documentTitle = title) {
   const [{ jsPDF }, { autoTable }] = await Promise.all([
     // Use the portable build so Metro never selects jsPDF's Node-only entry.
     import('jspdf/dist/jspdf.es.min.js'), import('jspdf-autotable'),
@@ -192,7 +192,7 @@ export async function payrollSummaryPdf(summary: SalarySummary, startDate: strin
   return finishReport(pdf, 'ALL-EMPLOYEE WAGES REPORT');
 }
 
-function finishReport(pdf: jsPDF, title: string, note?: string) {
+export function finishReport(pdf: jsPDF, title: string, note?: string) {
   const generated = new Date().toLocaleString('en-GB', { timeZone: BUSINESS_TIMEZONE });
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
@@ -221,7 +221,7 @@ export async function downloadPayrollSummary(summary: SalarySummary, startDate: 
   await downloadPdf(data, `all-employee-wages-${startDate}-${endDate}.pdf`);
 }
 
-async function downloadPdf(data: ArrayBuffer, filename: string) {
+export async function downloadPdf(data: ArrayBuffer, filename: string, dialogTitle = 'Save attendance report') {
   if (Platform.OS === 'web') {
     const url = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
     const link = document.createElement('a');
@@ -238,5 +238,5 @@ async function downloadPdf(data: ArrayBuffer, filename: string) {
   if (!await Sharing.isAvailableAsync()) throw new Error('File sharing is unavailable on this device.');
   const file = new File(Paths.cache, filename);
   file.write(new Uint8Array(data));
-  await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'Save attendance report' });
+  await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle });
 }

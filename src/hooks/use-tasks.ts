@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { getBusinessDateKey } from '@/lib/work-hours';
 import { supabase } from '@/lib/supabase';
-import type { ClockedInEmployeeLocation, EmployeeProfile, Task } from '@/types/tasks';
+import type { ClockedInEmployeeLocation, EmployeeProfile, Task, TaskDetail } from '@/types/tasks';
 
 const TASK_FIELDS =
   'id, title, site_address, assigned_to, assigned_by, status, due_date, created_at';
@@ -57,13 +57,13 @@ export function useEmployeeTasks(userId: string) {
 function fetchTask(taskId: string, userId: string, isOwner: boolean) {
   const query = supabase
     .from('tasks')
-    .select(TASK_FIELDS)
+    .select(`${TASK_FIELDS}, area, project_name`)
     .eq('id', taskId);
-  return (isOwner ? query : query.eq('assigned_to', userId)).maybeSingle<Task>();
+  return (isOwner ? query : query.eq('assigned_to', userId)).maybeSingle<TaskDetail>();
 }
 
 export function useTask(taskId: string, userId: string, isOwner: boolean) {
-  const [task, setTask] = useState<Task | null>(null);
+  const [task, setTask] = useState<TaskDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 

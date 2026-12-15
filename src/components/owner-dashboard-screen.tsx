@@ -174,6 +174,10 @@ export function OwnerDashboardScreen() {
                     style={({ pressed }) => [styles.reportButton, pressed && styles.pressed]}>
                     <Text style={styles.reportButtonText}>Wages</Text>
                   </Pressable>
+                  <Pressable accessibilityRole="button" onPress={() => router.push('/work-search' as Href)}
+                    style={({ pressed }) => [styles.reportButton, pressed && styles.pressed]}>
+                    <Text style={styles.reportButtonText}>Search work</Text>
+                  </Pressable>
                 </View>
               </View>
               <Summary summary={summary} />
@@ -233,7 +237,7 @@ const styles = StyleSheet.create({
   },
   emptyList: { flexGrow: 1 },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
-  dashboardActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dashboardActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   pageTitle: { color: Palette.ink, fontFamily: Fonts.sansBold, fontSize: 29 },
   date: { color: Palette.steel, fontFamily: Fonts.mono, fontSize: 13, marginTop: 5 },
   addButton: { ...ledgerControls.primary, minHeight: 42, paddingHorizontal: 14 },

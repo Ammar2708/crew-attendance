@@ -28,3 +28,8 @@ export type Task = {
   due_date: string | null;
   created_at: string;
 };
+
+export type TaskDetail = Task & {
+  area: string | null;
+  project_name: string | null;
+};
