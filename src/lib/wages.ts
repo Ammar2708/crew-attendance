@@ -83,6 +83,10 @@ export async function getEmployeeSalarySummary(
     p_start_date: startDate,
     p_end_date: endDate,
   });
-  if (error) throw new Error('Unable to load the employee’s wages. Please try again.');
-  return data as EmployeeSalary | null;
+  if (error) throw new Error('Unable to load the employee’s wages.', { cause: error });
+  const wages = data as EmployeeSalary | null;
+  if (wages && wages.employee_id !== employeeId) {
+    throw new Error('The wages response was for a different employee.');
+  }
+  return wages;
 }

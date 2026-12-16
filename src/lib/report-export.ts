@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 import { groupCompletedTasksByDate } from '@/lib/completed-task-dates';
 import { formatPhotoAddress, formatPhotoCaptureTime } from '@/lib/task-photos';
 import {
-  formatMoney, formatWageDays, formatWageHours, formatWageLinePeriod, formatWageRate,
+  formatMoney, formatWageDays, formatWageHours, formatWageLinePeriod, formatWageRate, getEmployeeSalarySummary,
   type EmployeeSalary, type SalarySummary,
 } from '@/lib/wages';
 import { BUSINESS_TIMEZONE, LATE_GRACE_MINUTES, WORK_START_HOUR } from '@/lib/work-hours';
@@ -76,7 +76,13 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Empl
     theme: 'striped', styles: { fontSize: 8, cellPadding: 2.5, textColor: ink },
     headStyles: tableHeader, alternateRowStyles: { fillColor: [243, 246, 249] }, rowPageBreak: 'avoid',
   });
-  if (wages?.employee_id === report.employee.id) {
+  if (wages === null) {
+    autoTable(pdf, {
+      startY: tableEnd() + 8, margin, theme: 'plain',
+      body: [['Wages unavailable for this employee and period.']],
+      styles: { fontSize: 9, textColor: ink },
+    });
+  } else if (wages?.employee_id === report.employee.id) {
     const totals = [
       ['Days present', String(wages.days_present)],
       ['Regular hours', wages.regular_hours.toFixed(2)],
@@ -130,15 +136,16 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Empl
         if (photo.kind === 'photo' && photo.url) {
           try {
             const response = await fetch(photo.url);
-            if (response.ok) {
-              const bytes = new Uint8Array(await response.arrayBuffer());
-              const properties = pdf.getImageProperties(bytes);
-              const scale = Math.min(84 / properties.width, 58 / properties.height);
-              image = { bytes, width: properties.width * scale, height: properties.height * scale };
-            }
-          } catch {
-            // Keep the task and its audit details if the picture cannot be embedded.
+            if (!response.ok) throw new Error(`Photo download returned HTTP ${response.status}.`);
+            const bytes = new Uint8Array(await response.arrayBuffer());
+            const properties = pdf.getImageProperties(bytes);
+            const scale = Math.min(84 / properties.width, 58 / properties.height);
+            image = { bytes, width: properties.width * scale, height: properties.height * scale };
+          } catch (error) {
+            console.warn('Unable to prepare an attendance report photo.', photo.id, error);
           }
+        } else if (photo.kind === 'photo') {
+          console.warn('No signed URL is available for an attendance report photo.', photo.id);
         }
         const lines = [`${task.title} · ${photo.kind === 'video' ? 'Video' : 'Photo'} ${index + 1}`];
         if (photo.kind === 'video') lines.push('Play video in Task Details');
@@ -160,7 +167,8 @@ export async function attendanceReportPdf(report: AttendanceReport, wages?: Empl
             if (!image) return;
             try {
               pdf.addImage(image.bytes, '', cell.x + 3, cell.y + 3, image.width, image.height, photo.id, 'FAST');
-            } catch {
+            } catch (error) {
+              console.warn('Unable to embed an attendance report photo.', photo.id, error);
               pdf.text('Photo unavailable', cell.x + 3, cell.y + 8);
             }
           },
@@ -208,10 +216,18 @@ export function finishReport(pdf: jsPDF, title: string, note?: string) {
     pdf.text(`Generated ${generated} (${BUSINESS_TIMEZONE})`, 16, 287);
     pdf.text(`Page ${page} of ${pages}`, 194, 287, { align: 'right' });
   }
-  return pdf.output('arraybuffer');
+  const data = pdf.output('arraybuffer');
+  if (!data?.byteLength) throw new Error('PDF generation returned an empty document.');
+  return data;
 }
 
-export async function downloadAttendanceReport(report: AttendanceReport, wages?: EmployeeSalary | null) {
+export async function downloadAttendanceReport(report: AttendanceReport, isOwner: boolean) {
+  const wages = isOwner
+    ? await getEmployeeSalarySummary(report.employee.id, report.startDate, report.endDate).catch((error: unknown) => {
+        console.error('Unable to load wages for the attendance report PDF.', error);
+        return null;
+      })
+    : undefined;
   const data = await attendanceReportPdf(report, wages);
   const filename = `attendance-${report.employee.id}-${report.days[0]?.date ?? 'report'}-${report.days.at(-1)?.date ?? 'summary'}.pdf`;
   await downloadPdf(data, filename);

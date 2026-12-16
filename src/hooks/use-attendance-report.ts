@@ -109,7 +109,13 @@ async function fetchReportData(employeeId: string, range: ReportRange, isOwner: 
     fetchAttendanceWorkHours(employeeId, range.startDate, range.endDate),
   ]);
 
-  const photoDetails = await loadTaskPhotoDetails(photosResult.data ?? [], isOwner).catch(() => null);
+  if (photosResult.error) {
+    console.error('Unable to load attendance report photo records.', photosResult.error);
+  }
+  const photoDetails = await loadTaskPhotoDetails(photosResult.data ?? [], isOwner).catch((error: unknown) => {
+    console.error('Unable to load attendance report photo details.', error);
+    return null;
+  });
   return { employeeResult, attendanceResult, tasksResult, photosResult, photoDetails, hoursResult };
 }
 

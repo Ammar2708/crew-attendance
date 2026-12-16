@@ -27,7 +27,6 @@ import {
 } from '@/components/site-ledger-ui';
 import { Fonts, Layout, Palette, Radius } from '@/constants/theme';
 import { useAttendanceReport } from '@/hooks/use-attendance-report';
-import { getEmployeeSalarySummary } from '@/lib/wages';
 import {
   BUSINESS_TIMEZONE,
   formatBusinessDateKey,
@@ -401,6 +400,7 @@ export function AttendanceReportScreen({ employeeId, isOwner }: { employeeId: st
   const [view, setView] = useState<ReportView>('weekly');
   const [anchorDate, setAnchorDate] = useState(() => getBusinessDateKey(new Date()));
   const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [activePhoto, setActivePhoto] = useState<ActivePhoto | null>(null);
   const { report, isLoading, errorMessage, reload } = useAttendanceReport(employeeId, view, anchorDate, isOwner);
 
@@ -414,15 +414,14 @@ export function AttendanceReportScreen({ employeeId, isOwner }: { employeeId: st
 
   async function exportReport() {
     if (!report || isExporting) return;
+    setExportError(null);
     setIsExporting(true);
     try {
       const { downloadAttendanceReport } = await import('@/lib/report-export');
-      const wages = isOwner
-        ? await getEmployeeSalarySummary(report.employee.id, report.startDate, report.endDate)
-        : undefined;
-      await downloadAttendanceReport(report, wages);
+      await downloadAttendanceReport(report, isOwner);
     } catch (error) {
-      Alert.alert('Download failed', error instanceof Error ? error.message : 'Please try again.');
+      console.error('Unable to generate or download the attendance report PDF.', error);
+      setExportError('Could not download the attendance report PDF. Please try again.');
     } finally {
       setIsExporting(false);
     }
@@ -471,6 +470,7 @@ export function AttendanceReportScreen({ employeeId, isOwner }: { employeeId: st
                 <Pressable accessibilityRole="button" onPress={() => setAnchorDate(getBusinessDateKey(new Date()))} style={styles.retryButton}><Text style={styles.retryText}>Current</Text></Pressable>
                 <Pressable accessibilityRole="button" disabled={isExporting} onPress={() => void exportReport()} style={styles.retryButton}><Text style={styles.retryText}>{isExporting ? 'Preparing PDF…' : 'Download PDF'}</Text></Pressable>
               </View>
+              {exportError ? <Text accessibilityRole="alert" style={styles.error}>{exportError}</Text> : null}
               <Summary report={report} />
               <CompletedTasksSection
                 onOpenPhoto={(task, photo) => setActivePhoto({ taskTitle: task.title, photo })}
